@@ -76,6 +76,9 @@ export class DetailsSession {
   // a confirmation modal is open: the webview has already frozen its buttons but mutationInFlight
   // is not set yet — a silent re-render here would unfreeze them under the still-open dialog
   private confirmModalOpen = false;
+  // a Claude review launch is awaiting CLI detection or a clone picker: a silent re-render can
+  // thaw the buttons meanwhile, and a second click must not open a second terminal
+  private claudeReviewLaunching = false;
   // background refreshes are skipped while a draft comment sits in the composer: a full HTML
   // replace would wipe it
   private composerHasText = false;
@@ -440,13 +443,21 @@ export class DetailsSession {
   }
 
   private async startClaudeReviewFor(pr: IPullRequest): Promise<void> {
+    if (this.claudeReviewLaunching) {
+      return;
+    }
+    this.claudeReviewLaunching = true;
     try {
       await this.deps.startClaudeReview(pr);
     } catch (error) {
       this.deps.notify.error(`Review with Claude failed: ${toErrorMessage(error)}`);
     } finally {
-      // the clone picker can stay open for a long time: every exit path must thaw the panel
-      this.deps.panel.reenableActions();
+      this.claudeReviewLaunching = false;
+      // the clone picker can stay open for a long time: every exit path must thaw the panel —
+      // except under a mutation or confirmation modal started meanwhile, which own the freeze
+      if (!this.mutationInFlight && !this.confirmModalOpen) {
+        this.deps.panel.reenableActions();
+      }
     }
   }
 
