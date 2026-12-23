@@ -337,8 +337,13 @@ function renderAvatar(avatarUrl: string, author: string): string {
   return `<img class="avatar" src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(author)}">`;
 }
 
+/** a brief state is only passed when the AI CLI was detected: every AI action shares this gate */
+function isAiAvailable(brief?: IBriefState): boolean {
+  return brief !== undefined && brief.status !== "unavailable";
+}
+
 function renderBriefButton(brief?: IBriefState): string {
-  if (!brief || brief.status === "unavailable") {
+  if (!brief || !isAiAvailable(brief)) {
     return "";
   }
   // a fresh done summary is disabled by design: it's a snapshot of the head commit — a new
@@ -355,13 +360,15 @@ function renderBriefButton(brief?: IBriefState): string {
 }
 
 // dedicated row under the state pill — future action buttons land here too
-function renderHeaderActions(brief?: IBriefState): string {
+function renderHeaderActions(brief: IBriefState | undefined, isOpen: boolean): string {
   const briefButton = renderBriefButton(brief);
   if (!briefButton) {
     return "";
   }
+  // same action as the merge-box button, offered where the other AI action lives
+  const reviewButton = isOpen ? `<button id="claude-review-header">Review with Claude</button>` : "";
   return `
-    <div class="header-actions">${briefButton}</div>`;
+    <div class="header-actions">${briefButton}${reviewButton}</div>`;
 }
 
 // escape first, then style paired backticks and ** bold **: the wrapped content is
@@ -480,7 +487,7 @@ function renderHeader(details: IPrDetails, brief?: IBriefState): string {
         into <span class="branch">${escapeHtml(details.baseRefName)}</span>
         from <span class="branch" id="head-branch">${escapeHtml(details.headRefName)}</span><button id="copy-branch" class="branch-action" data-tooltip="Copy branch name" aria-label="Copy branch name"><span class="copy-icon">${COPY_ICON_SVG}</span><span class="copied-icon">${CHECK_ICON_SVG}</span></button>${details.state === "OPEN" ? `<button id="checkout-branch" class="branch-action" data-tooltip="Checkout branch" aria-label="Checkout branch">${BRANCH_ICON_SVG}</button>` : ""}
       </span>
-    </div>${renderHeaderActions(brief)}
+    </div>${renderHeaderActions(brief, details.state === "OPEN")}
   </header>`;
 }
 
@@ -576,7 +583,7 @@ function renderTimelineItem(item: IPrTimelineItem, prUrl: string, now: number): 
 const FAILING_CHECK_STATES = new Set(["FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "CANCELLED", "ACTION_REQUIRED"]);
 const PASSED_CHECK_STATES = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 
-function renderMergeBox(details: IPrDetails, defaultUpdateMethod: UpdateBranchMethod, isAiAvailable: boolean): string {
+function renderMergeBox(details: IPrDetails, defaultUpdateMethod: UpdateBranchMethod, canUseAi: boolean): string {
   const decision = details.reviewDecision ? (REVIEW_DECISION_LABELS[details.reviewDecision] ?? details.reviewDecision) : "● No review required";
   const decisionClass = details.reviewDecision === "APPROVED" ? "ok" : details.reviewDecision === "CHANGES_REQUESTED" ? "ko" : "neutral";
 
@@ -632,7 +639,7 @@ function renderMergeBox(details: IPrDetails, defaultUpdateMethod: UpdateBranchMe
   if (isOpen) {
     actionButtons.push(`<button id="checkout">Checkout branch</button>`);
   }
-  const canReviewWithClaude = isOpen && isAiAvailable;
+  const canReviewWithClaude = isOpen && canUseAi;
   if (canReviewWithClaude) {
     actionButtons.push(`<button id="claude-review">Review with Claude</button>`);
   }
@@ -802,8 +809,6 @@ export function renderPrDetailsHtml(
   const timelineItems = renderTimeline(processedDetails.timeline, processedDetails.url, now);
   const olderLink = processedDetails.timelineTruncated ? `<a class="older-link" href="${escapeHtml(processedDetails.url)}">View older conversation on GitHub</a>` : "";
   const mermaidSupport = renderMermaidSupport(processedDetails, nonce, mermaidScriptUri);
-  // a brief state is only passed when the AI CLI was detected: the Claude review button shares that gate
-  const isAiAvailable = brief !== undefined;
 
   const body = `
   ${renderHeader(processedDetails, brief)}
@@ -815,7 +820,7 @@ export function renderPrDetailsHtml(
         ${timelineItems}
       </div>
       ${olderLink}
-      ${renderMergeBox(processedDetails, defaultUpdateMethod, isAiAvailable)}
+      ${renderMergeBox(processedDetails, defaultUpdateMethod, isAiAvailable(brief))}
       ${renderComposer(processedDetails)}
     </main>
     ${renderSidebar(processedDetails)}
@@ -855,6 +860,7 @@ export function renderPrDetailsHtml(
     wire("update-branch", () => ({ command: "updateBranch", method: document.getElementById("update-method").value }));
     wire("checkout", () => ({ command: "checkout" }));
     wire("claude-review", () => ({ command: "claudeReview" }));
+    wire("claude-review-header", () => ({ command: "claudeReview" }));
     wire("checkout-branch", () => ({ command: "checkout" }));
 
     // the branch name never leaves the webview: copied via the clipboard API, no message posted
