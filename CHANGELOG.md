@@ -1,3 +1,10 @@
+# [1.12.0](https://github.com/mts88/github-control-center/compare/v1.11.2...v1.12.0) (2026-12-23)
+
+
+### Features
+
+* **review:** start a claude code review from a pull request ([#29](https://github.com/mts88/github-control-center/issues/29)) ([c8074bd](https://github.com/mts88/github-control-center/commit/c8074bd7aad3dd16492c89f70d4b1e534855c4a5))
+
 ## [1.11.2](https://github.com/mts88/github-control-center/compare/v1.11.1...v1.11.2) (2026-08-03)
 
 
