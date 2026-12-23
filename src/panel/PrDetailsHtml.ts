@@ -216,6 +216,7 @@ const BASE_STYLE = `
     color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
   }
   button:disabled { opacity: 0.5; cursor: default; }
+  .icon-button { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
   .btn-merge, .btn-approve { background: var(--gr-green); color: #fff; }
   .btn-danger { background: var(--gr-red); color: #fff; }
   select {
@@ -337,6 +338,10 @@ function renderAvatar(avatarUrl: string, author: string): string {
   return `<img class="avatar" src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(author)}">`;
 }
 
+// declared above its first use: both Claude review buttons (header and merge box) render it
+const REVIEW_ICON_SVG =
+  '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M1.75 1h12.5c.966 0 1.75.784 1.75 1.75v8.5A1.75 1.75 0 0 1 14.25 13H8.061l-2.574 2.573A1.458 1.458 0 0 1 3 14.543V13H1.75A1.75 1.75 0 0 1 0 11.25v-8.5C0 1.784.784 1 1.75 1ZM1.5 2.75v8.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h6.5a.25.25 0 0 0 .25-.25v-8.5a.25.25 0 0 0-.25-.25H1.75a.25.25 0 0 0-.25.25Zm5.28 1.72a.75.75 0 0 1 0 1.06L5.31 7l1.47 1.47a.751.751 0 0 1-.018 1.042.751.751 0 0 1-1.042.018l-2-2a.75.75 0 0 1 0-1.06l2-2a.75.75 0 0 1 1.06 0Zm2.44 0a.75.75 0 0 1 1.06 0l2 2a.75.75 0 0 1 0 1.06l-2 2a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L10.69 7 9.22 5.53a.75.75 0 0 1 0-1.06Z"/></svg>';
+
 /** a brief state is only passed when the AI CLI was detected: every AI action shares this gate */
 function isAiAvailable(brief?: IBriefState): boolean {
   return brief !== undefined && brief.status !== "unavailable";
@@ -366,7 +371,7 @@ function renderHeaderActions(brief: IBriefState | undefined, isOpen: boolean): s
     return "";
   }
   // same action as the merge-box button, offered where the other AI action lives
-  const reviewButton = isOpen ? `<button id="claude-review-header">Review with Claude</button>` : "";
+  const reviewButton = isOpen ? `<button id="claude-review-header" class="icon-button">${REVIEW_ICON_SVG}Review with Claude</button>` : "";
   return `
     <div class="header-actions">${briefButton}${reviewButton}</div>`;
 }
@@ -641,7 +646,7 @@ function renderMergeBox(details: IPrDetails, defaultUpdateMethod: UpdateBranchMe
   }
   const canReviewWithClaude = isOpen && canUseAi;
   if (canReviewWithClaude) {
-    actionButtons.push(`<button id="claude-review">Review with Claude</button>`);
+    actionButtons.push(`<button id="claude-review" class="icon-button">${REVIEW_ICON_SVG}Review with Claude</button>`);
   }
   if (canMarkReady) {
     actionButtons.push(`<button id="ready" class="btn-approve">Ready for review</button>`);
