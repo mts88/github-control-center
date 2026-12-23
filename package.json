@@ -357,18 +357,21 @@
               "sonnet",
               "haiku",
               "opus",
+              "fable",
               ""
             ],
             "enumItemLabels": [
               "Sonnet",
               "Haiku",
               "Opus",
+              "Fable",
               "CLI default"
             ],
             "enumDescriptions": [
               "Fast and balanced — recommended for PR briefs",
               "Fastest and cheapest",
-              "Most capable, slower and more expensive",
+              "Very capable, slower and more expensive than Sonnet",
+              "Most capable, slowest and most expensive",
               "Whatever the Claude CLI is configured to use"
             ],
             "default": "sonnet",

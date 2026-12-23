@@ -50,7 +50,7 @@ const NON_AI_SECTIONS = ["badge", "notifications", "mutedRepos", "toReview", "up
   (section) => `githubControlCenter.${section}`,
 );
 // the ai.claude.model enum (mirrors package.json); a value outside it is coerced to the default
-const AI_MODELS = new Set(["sonnet", "haiku", "opus", ""]);
+const AI_MODELS = new Set(["sonnet", "haiku", "opus", "fable", ""]);
 
 // minimal typed surface of the built-in vscode.git extension API
 interface IGitRemote {

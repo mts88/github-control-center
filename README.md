@@ -72,7 +72,7 @@ The extension uses VSCode's GitHub authentication provider with the `repo` and `
 | `githubControlCenter.ai.backend` | `claude-code` | Which local AI backend powers the AI features. Claude Code is the only option today. |
 | `githubControlCenter.ai.language` | `English` | Language AI-generated content is written in, regardless of the AI backend. |
 | `githubControlCenter.ai.claude.command` | `claude` | Path to the Claude Code CLI (machine-scoped: workspaces cannot override it). Claude Code backend only. |
-| `githubControlCenter.ai.claude.model` | `sonnet` | Model passed to `claude --model`: Sonnet, Haiku, Opus, or the CLI's configured default. Claude Code backend only. |
+| `githubControlCenter.ai.claude.model` | `sonnet` | Model passed to `claude --model`: Sonnet, Haiku, Opus, Fable, or the CLI's configured default. Claude Code backend only. |
 | `githubControlCenter.localRepos.roots` | `[]` | Folders whose immediate sub-folders are searched for local clones when starting a Claude review, e.g. `~/Projects` (machine-scoped: workspaces cannot override it). |
 
 ## AI features
@@ -86,7 +86,7 @@ The **✨ Brief me** button in the PR details panel generates a reviewer-oriente
 
 ### Review with Claude
 
-The **Review with Claude** button (PR details panel, and the right-click menu of a PR row) opens a VSCode terminal in your local clone of the PR's repository and types:
+The **Review with Claude** button (in the PR details panel, next to **✨ Brief me** and again next to **Checkout branch**; also in the right-click menu of a PR row) opens a VSCode terminal in your local clone of the PR's repository and types:
 
 ```
 claude --worktree "#<number>" "/code-review <number>"
