@@ -11,6 +11,8 @@ export interface IClaudeReviewDeps {
 }
 
 const CLAUDE_BACKEND = "claude-code";
+// characters no supported shell treats specially in a command word
+const PLAIN_COMMAND_PATTERN = /^[\w./\\:@~+-]+$/;
 const MISSING_CLI_MESSAGE = "Claude Code CLI not found. Check the githubControlCenter.ai.claude.command setting.";
 
 /**
@@ -18,10 +20,10 @@ const MISSING_CLI_MESSAGE = "Claude Code CLI not found. Check the githubControlC
  * zsh, fish, PowerShell and cmd. Nothing fetched from GitHub but the numeric PR number ever reaches it.
  */
 export function buildReviewCommandLine(command: string, prNumber: number, asReviewer: boolean): string {
-  // ponytail: a quoted binary works everywhere but PowerShell (it needs `& "..."`, invalid elsewhere) and a path
-  // holding a double quote is not escaped — the user's own machine-scoped setting; documented in the README
-  const hasWhitespace = /\s/.test(command);
-  const binary = hasWhitespace ? `"${command}"` : command;
+  // ponytail: a quoted binary works everywhere but PowerShell (it needs `& "..."`, invalid elsewhere), so only a path
+  // that needs quotes gets them. Backslashes stay bare for that reason (Git Bash eats them) and a double quote, `$`
+  // or backtick is not escaped — the user's own machine-scoped setting; all documented in the README
+  const binary = PLAIN_COMMAND_PATTERN.test(command) ? command : `"${command}"`;
   const parts = [binary, "--worktree", `"#${prNumber}"`];
   if (asReviewer) {
     // travels as a system prompt, not after /code-review: the skill reads the rest of its line as the review target
