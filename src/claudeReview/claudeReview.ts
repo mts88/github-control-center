@@ -14,11 +14,12 @@ const CLAUDE_BACKEND = "claude-code";
 const MISSING_CLI_MESSAGE = "Claude Code CLI not found. Check the githubControlCenter.ai.claude.command setting.";
 
 /**
- * The line typed into the user's shell. Double quotes only: valid in bash, zsh, fish, PowerShell
- * and cmd. Nothing fetched from GitHub but the numeric PR number ever reaches it.
+ * The line typed into the user's shell. Double quotes only, so the arguments are valid in bash,
+ * zsh, fish, PowerShell and cmd. Nothing fetched from GitHub but the numeric PR number ever reaches it.
  */
 export function buildReviewCommandLine(command: string, prNumber: number, asReviewer: boolean): string {
-  // ponytail: quotes a path with spaces, not one containing a double quote — it is the user's own machine-scoped setting
+  // ponytail: a quoted binary works everywhere but PowerShell (it needs `& "..."`, invalid elsewhere) and a path
+  // holding a double quote is not escaped — the user's own machine-scoped setting; documented in the README
   const hasWhitespace = /\s/.test(command);
   const binary = hasWhitespace ? `"${command}"` : command;
   const parts = [binary, "--worktree", `"#${prNumber}"`];

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { access, readdir } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import type { IRepoInspection } from "./localClone";
 
 /** Expands a leading `~` (the form users type in settings) to the home directory. */
@@ -55,13 +55,19 @@ function runGit(gitPath: string, args: string[]): Promise<string | undefined> {
   });
 }
 
-/** undefined = `dir` is not inside a git repository; rejects when git cannot run. */
+/** undefined = `dir` is not inside a git working tree (bare repositories included); rejects when git cannot run. */
 export async function inspectRepo(gitPath: string, dir: string): Promise<IRepoInspection | undefined> {
-  // the common dir is the main checkout's `.git` even from a linked worktree or a sub-folder
-  const commonDir = await runGit(gitPath, ["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir"]);
-  if (commonDir === undefined) {
+  // --show-toplevel fails outside a working tree, so a bare repository resolves to undefined
+  const output = await runGit(gitPath, ["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"]);
+  if (output === undefined) {
     return undefined;
   }
+  // the last two lines: a git older than 2.31 echoes the unknown --path-format flag as a first line
+  const [commonDir, topLevel] = output.split(/\r?\n/).slice(-2);
+  // the common dir is the main checkout's `.git` even from a linked worktree or a sub-folder; a
+  // submodule or a --separate-git-dir repository keeps it elsewhere, and its own top level is the checkout
+  const isMainCheckoutGitDir = isAbsolute(commonDir) && basename(commonDir) === ".git";
+  const mainCheckout = isMainCheckoutGitDir ? dirname(commonDir) : topLevel;
   const origin = await runGit(gitPath, ["-C", dir, "remote", "get-url", "origin"]);
-  return { mainCheckout: dirname(commonDir), origin };
+  return { mainCheckout, origin };
 }

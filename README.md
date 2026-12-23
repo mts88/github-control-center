@@ -92,12 +92,13 @@ The **Review with Claude** button (PR details panel, and the right-click menu of
 claude --worktree "#<number>" "/code-review <number>"
 ```
 
-Claude Code fetches the PR head into a worktree under `<clone>/.claude/worktrees/pr-<number>` — your own checkout is left untouched — and starts an interactive review session you can keep talking to. When the session ends, Claude Code asks whether to keep or remove the worktree. Each click opens a new terminal.
+Claude Code fetches the PR head into a worktree under `<clone>/.claude/worktrees/pr-<number>` — your own checkout is left untouched — and starts an interactive review session you can keep talking to. Worktree cleanup is Claude Code's own: per its documentation it prompts to keep or remove the worktree when the session ends. Each click opens a new terminal. Starting a second review of a PR whose `pr-<number>` worktree you kept has not been verified — if Claude Code refuses to reuse it, remove the worktree first (`git worktree remove .claude/worktrees/pr-<number>` in the clone).
 
 - **Reviewer note**: on a PR you did not author, the session also gets `--append-system-prompt` telling Claude it is reviewing someone else's PR and should report findings rather than modify, commit or push code. It is an instruction, not a lock: if you ask the session to edit a file, it will. On your own PRs the note is omitted.
 - **Finding the clone**, first hit wins: a repository open in the current workspace → a path remembered from an earlier pick → a scan of the folders listed in `githubControlCenter.localRepos.roots` (one level deep) → a folder picker. Picks and scan hits are remembered per repository (stored locally, never synced). When several clones match under your roots, a picker asks once which one to use. A linked worktree or a sub-folder resolves to the repository's main checkout.
 - **The clone's `origin` remote must be the PR's repository**, because Claude Code fetches the PR from `origin`. A clone whose `origin` is your personal fork (with the real repository as `upstream`) is rejected with a message saying so.
 - **Cross-fork PRs are refused.** The session loads the `.claude/` configuration found in the PR's code — hooks included — inside a clone you already trust, so the feature is limited to PRs whose branch lives in the repository itself. Even there, only start it on PRs from people you trust.
+- **PowerShell and paths with spaces**: when `githubControlCenter.ai.claude.command` contains spaces it is typed in double quotes, which PowerShell does not accept as a command. Keep `claude` on the `PATH` (the default) or use a path without spaces there.
 - **Requirements**: the Claude Code CLI with the built-in `/code-review` command, and `git` 2.31 or newer. The panel button appears only when the CLI is detected; the row menu entry is always there and reports a missing CLI when clicked.
 
 ## Reviewing pull requests
