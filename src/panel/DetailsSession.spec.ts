@@ -100,6 +100,7 @@ function buildDeps() {
     markPrReadyForReview: vi.fn().mockResolvedValue(undefined),
     updatePrBranch: vi.fn().mockResolvedValue(undefined),
     checkout: vi.fn().mockResolvedValue(undefined),
+    startClaudeReview: vi.fn().mockResolvedValue(undefined),
     recordApproval: vi.fn(),
     refresh: vi.fn().mockResolvedValue(undefined),
     notify: { info: vi.fn(), warning: vi.fn(), error: vi.fn() },
@@ -715,6 +716,35 @@ describe("DetailsSession", () => {
       await vi.advanceTimersByTimeAsync(5_000); // past the 3s catch-up delay
 
       expect(deps.refresh.mock.calls.length).toBe(callsBeforeDispose);
+    });
+  });
+
+  describe("handleMessage — Claude review", () => {
+    it("starts a Claude review for the open PR and re-enables the panel", async () => {
+      const pr = buildPr({ id: "A", number: 12 });
+      const deps = buildDeps();
+      const session = new DetailsSession(deps);
+      await session.openPrDetails(pr);
+
+      session.handleMessage({ command: "claudeReview" });
+      await flush();
+
+      expect(deps.startClaudeReview).toHaveBeenCalledWith(pr);
+      expect(deps.panel.reenableActions).toHaveBeenCalledTimes(1);
+      expect(deps.notify.error).not.toHaveBeenCalled();
+    });
+
+    it("re-enables the panel when the Claude review launch rejects", async () => {
+      const deps = buildDeps();
+      deps.startClaudeReview = vi.fn().mockRejectedValue(new Error("terminal exploded"));
+      const session = new DetailsSession(deps);
+      await session.openPrDetails(buildPr());
+
+      session.handleMessage({ command: "claudeReview" });
+      await flush();
+
+      expect(deps.notify.error).toHaveBeenCalledWith("Review with Claude failed: terminal exploded");
+      expect(deps.panel.reenableActions).toHaveBeenCalledTimes(1);
     });
   });
 });

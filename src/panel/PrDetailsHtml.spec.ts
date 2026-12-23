@@ -803,4 +803,27 @@ describe("renderPrDetailsHtml", () => {
       expect(html).toContain("Claude CLI failed: run /login");
     });
   });
+
+  describe("Claude review button", () => {
+    function renderWithAi(overrides: Partial<IPrDetails> = {}): string {
+      return renderPrDetailsHtml(buildDetails(overrides), NONCE, NOW, undefined, "REBASE", { status: "idle" });
+    }
+
+    it("should render the Claude review button on an open PR when a brief state is provided", () => {
+      expect(renderWithAi()).toContain('<button id="claude-review">Review with Claude</button>');
+    });
+
+    it("should hide the Claude review button without a brief state", () => {
+      expect(render()).not.toContain('id="claude-review"');
+    });
+
+    it("should hide the Claude review button on a closed PR", () => {
+      expect(renderWithAi({ state: "MERGED" })).not.toContain('id="claude-review"');
+      expect(renderWithAi({ state: "CLOSED" })).not.toContain('id="claude-review"');
+    });
+
+    it("should wire the Claude review button to a payload-free message", () => {
+      expect(renderWithAi()).toContain('wire("claude-review", () => ({ command: "claudeReview" }))');
+    });
+  });
 });
