@@ -810,7 +810,7 @@ describe("renderPrDetailsHtml", () => {
     }
 
     it("should render the Claude review button on an open PR when a brief state is provided", () => {
-      expect(renderWithAi()).toContain('<button id="claude-review">Review with Claude</button>');
+      expect(renderWithAi()).toMatch(/<button id="claude-review" class="icon-button"><svg[^>]*aria-hidden="true">.*?<\/svg>Review with Claude<\/button>/);
     });
 
     it("should hide the Claude review button without a brief state", () => {
@@ -827,7 +827,9 @@ describe("renderPrDetailsHtml", () => {
     });
 
     it("should render a second Claude review button next to Brief me on an open PR", () => {
-      expect(renderWithAi()).toContain('<button id="brief">✨ Brief me</button><button id="claude-review-header">Review with Claude</button>');
+      expect(renderWithAi()).toMatch(
+        /<button id="brief">✨ Brief me<\/button><button id="claude-review-header" class="icon-button"><svg[^>]*aria-hidden="true">.*?<\/svg>Review with Claude<\/button>/,
+      );
     });
 
     it("should hide the header Claude review button on a closed PR while keeping Brief me", () => {
