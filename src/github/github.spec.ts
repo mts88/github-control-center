@@ -30,6 +30,8 @@ interface IGraphQlNodeOverrides {
   isDraft?: boolean;
   reviewDecision?: string | null;
   viewerLatestReview?: { state: string; commit?: { oid: string } | null; submittedAt?: string } | null;
+  isCrossRepository?: boolean;
+  viewerDidAuthor?: boolean;
 }
 
 function buildNode(overrides: IGraphQlNodeOverrides = {}) {
@@ -45,6 +47,8 @@ function buildNode(overrides: IGraphQlNodeOverrides = {}) {
     headRefName: "feature/thing",
     baseRefOid: "base-oid",
     headRefOid: "head-oid",
+    isCrossRepository: overrides.isCrossRepository ?? false,
+    viewerDidAuthor: overrides.viewerDidAuthor ?? false,
     author: overrides.author === undefined ? { login: "jane" } : overrides.author,
     repository: { nameWithOwner: "acme/repo" },
     viewerLatestReview: review
@@ -103,8 +107,31 @@ describe("fetchPullRequests", () => {
         headRefName: "feature/thing",
         baseRefOid: "base-oid",
         headRefOid: "head-oid",
+        isCrossRepository: false,
+        viewerDidAuthor: false,
       },
     ]);
+  });
+
+  it("should map isCrossRepository and viewerDidAuthor from the poll node", async () => {
+    stubGraphQlData([buildNode({ id: "PR_1", isCrossRepository: true, viewerDidAuthor: true }), buildNode({ id: "PR_2" })]);
+
+    const snapshot = await fetchPullRequests("token");
+
+    expect(snapshot.toReview.map((pr) => [pr.isCrossRepository, pr.viewerDidAuthor])).toEqual([
+      [true, true],
+      [false, false],
+    ]);
+  });
+
+  it("should request isCrossRepository and viewerDidAuthor in the poll query", async () => {
+    stubGraphQlData([]);
+
+    await fetchPullRequests("token");
+
+    const requestBody = JSON.parse((fetch as Mock).mock.calls[0][1].body as string);
+    expect(requestBody.query).toContain("isCrossRepository");
+    expect(requestBody.query).toContain("viewerDidAuthor");
   });
 
   it("should split results between toReview and mine sections", async () => {
