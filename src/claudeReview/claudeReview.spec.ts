@@ -65,6 +65,20 @@ describe("buildReviewCommandLine", () => {
   it("quotes a command path containing spaces", () => {
     expect(buildReviewCommandLine("/opt/my tools/claude", 12, false)).toBe('"/opt/my tools/claude" --worktree "#12" "/code-review 12"');
   });
+
+  it.each(["/Users/o'brien/bin/claude", "/opt/tools(x86)/claude", "/opt/a&b/claude", "/opt/a;b/claude"])(
+    "quotes a command path holding the shell metacharacter in %s",
+    (command) => {
+      expect(buildReviewCommandLine(command, 12, false)).toBe(`"${command}" --worktree "#12" "/code-review 12"`);
+    },
+  );
+
+  it.each(["C:\\Users\\me\\AppData\\Roaming\\npm\\claude.cmd", "~/.local/bin/claude", "/opt/claude-2.1/bin/claude", "claude"])(
+    "leaves the plain command path %s unquoted (a quoted command breaks PowerShell)",
+    (command) => {
+      expect(buildReviewCommandLine(command, 12, false)).toBe(`${command} --worktree "#12" "/code-review 12"`);
+    },
+  );
 });
 
 describe("startClaudeReview", () => {
