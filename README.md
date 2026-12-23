@@ -14,6 +14,7 @@ A VSCode extension built by developers, for developers — to keep your GitHub s
 - [Authentication](#authentication)
 - [Settings](#settings)
 - [AI features](#ai-features)
+  - [Review with Claude](#review-with-claude)
 - [Reviewing pull requests](#reviewing-pull-requests)
   - [Changed files](#changed-files)
   - [Diffs](#diffs)
@@ -34,6 +35,7 @@ A VSCode extension built by developers, for developers — to keep your GitHub s
 - **Row shortcuts**: inline icons to check out the PR branch or open it in the browser; right-click to copy the URL or branch name, or mute the repository or its whole organization.
 - **Muting with search**: the "Manage Muted Repositories" command opens a picker that live-searches GitHub as you type — mute/unmute repositories or entire organizations in one click.
 - **AI brief** (optional, requires the [Claude Code](https://claude.com/product/claude-code) CLI): a **✨ Brief me** button in the PR details panel produces a reviewer-oriented summary grounded in the diff — what changed, risk areas, suggested reading order. See [AI features](#ai-features).
+- **Review with Claude** (optional, same CLI): one click opens a terminal with a Claude Code session on a worktree of the PR, with `/code-review` already running. See [Review with Claude](#review-with-claude).
 - **Zero runtime dependencies**: native `fetch`, VSCode's built-in GitHub authentication, GitHub-rendered markdown (`bodyHTML`). Mermaid diagrams are rendered by a locally bundled copy of mermaid — no CDN, nothing leaves your machine.
 
 ### Review icons
@@ -71,6 +73,7 @@ The extension uses VSCode's GitHub authentication provider with the `repo` and `
 | `githubControlCenter.ai.language` | `English` | Language AI-generated content is written in, regardless of the AI backend. |
 | `githubControlCenter.ai.claude.command` | `claude` | Path to the Claude Code CLI (machine-scoped: workspaces cannot override it). Claude Code backend only. |
 | `githubControlCenter.ai.claude.model` | `sonnet` | Model passed to `claude --model`: Sonnet, Haiku, Opus, or the CLI's configured default. Claude Code backend only. |
+| `githubControlCenter.localRepos.roots` | `[]` | Folders whose immediate sub-folders are searched for local clones when starting a Claude review, e.g. `~/Projects` (machine-scoped: workspaces cannot override it). |
 
 ## AI features
 
@@ -80,6 +83,22 @@ The **✨ Brief me** button in the PR details panel generates a reviewer-oriente
 - **Privacy**: the PR's title, description, file list, and patches are sent to Anthropic through your own Claude CLI — the same channel your Claude Code usage already goes through. Nothing is sent unless you click the button.
 - **Safety**: the CLI runs with all tools disabled and isolated settings, so PR content can never execute anything or read your Claude configuration. Still, the summary is generated from untrusted PR content — treat it as an aid, not a verdict.
 - Summaries are per head commit and survive VSCode restarts (stored locally, never synced): once generated, the button stays disabled until the author pushes new commits — then it re-enables and produces a fresh brief. To force regeneration (e.g. after changing the language setting), run **GitHub Control Center: Clear AI Brief Cache** from the command palette.
+
+### Review with Claude
+
+The **Review with Claude** button (PR details panel, and the right-click menu of a PR row) opens a VSCode terminal in your local clone of the PR's repository and types:
+
+```
+claude --worktree "#<number>" "/code-review <number>"
+```
+
+Claude Code fetches the PR head into a worktree under `<clone>/.claude/worktrees/pr-<number>` — your own checkout is left untouched — and starts an interactive review session you can keep talking to. When the session ends, Claude Code asks whether to keep or remove the worktree. Each click opens a new terminal.
+
+- **Reviewer note**: on a PR you did not author, the session also gets `--append-system-prompt` telling Claude it is reviewing someone else's PR and should report findings rather than modify, commit or push code. It is an instruction, not a lock: if you ask the session to edit a file, it will. On your own PRs the note is omitted.
+- **Finding the clone**, first hit wins: a repository open in the current workspace → a path remembered from an earlier pick → a scan of the folders listed in `githubControlCenter.localRepos.roots` (one level deep) → a folder picker. Picks and scan hits are remembered per repository (stored locally, never synced). When several clones match under your roots, a picker asks once which one to use. A linked worktree or a sub-folder resolves to the repository's main checkout.
+- **The clone's `origin` remote must be the PR's repository**, because Claude Code fetches the PR from `origin`. A clone whose `origin` is your personal fork (with the real repository as `upstream`) is rejected with a message saying so.
+- **Cross-fork PRs are refused.** The session loads the `.claude/` configuration found in the PR's code — hooks included — inside a clone you already trust, so the feature is limited to PRs whose branch lives in the repository itself. Even there, only start it on PRs from people you trust.
+- **Requirements**: the Claude Code CLI with the built-in `/code-review` command, and `git` 2.31 or newer. The panel button appears only when the CLI is detected; the row menu entry is always there and reports a missing CLI when clicked.
 
 ## Reviewing pull requests
 

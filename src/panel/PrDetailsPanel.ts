@@ -9,6 +9,7 @@ export type IPanelMessage =
   | { command: "readyForReview" }
   | { command: "updateBranch"; method: UpdateBranchMethod }
   | { command: "checkout" }
+  | { command: "claudeReview" }
   | { command: "brief" }
   | { command: "composerState"; hasText: boolean };
 

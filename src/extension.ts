@@ -22,6 +22,10 @@ import {
 } from "./github/github";
 import { ReviewController, type IPatchKey } from "./review/ReviewController";
 import { detectAi, runAiPrompt } from "./brief/ai";
+import { homedir } from "node:os";
+import { startClaudeReview } from "./claudeReview/claudeReview";
+import { findLocalClone, type ILocalCloneDeps } from "./claudeReview/localClone";
+import { expandHome, inspectRepo, listRepoDirs } from "./claudeReview/localCloneFs";
 import { BriefStore, type PersistedBrief } from "./brief/briefState";
 import { DetailsSession } from "./panel/DetailsSession";
 import { toErrorMessage } from "./core/errors";
@@ -39,6 +43,8 @@ import { ReviewDecisionTracker } from "./poll/ReviewDecisionTracker";
 import type { IPrFile, IPrFilePatch, IPullRequest } from "./core/types";
 
 const BRIEF_CACHE_STATE_KEY = "githubControlCenter.briefCache";
+// owner/repo (lower-cased) → main checkout path; local paths, never passed to setKeysForSync
+const LOCAL_CLONES_STATE_KEY = "githubControlCenter.localClones";
 // config sections that feed the poll pipeline: an event touching only ai.* keys skips the poll
 const NON_AI_SECTIONS = ["badge", "notifications", "mutedRepos", "toReview", "updateBranch", "files"].map(
   (section) => `githubControlCenter.${section}`,
@@ -54,13 +60,14 @@ interface IGitRemote {
 }
 
 interface IGitRepository {
+  rootUri: vscode.Uri;
   state: { remotes: IGitRemote[] };
   fetch(remote?: string, ref?: string): Promise<void>;
   checkout(treeish: string): Promise<void>;
 }
 
 interface IGitExtension {
-  getAPI(version: 1): { repositories: IGitRepository[] };
+  getAPI(version: 1): { repositories: IGitRepository[]; git: { path: string } };
 }
 
 function ghccConfig(): vscode.WorkspaceConfiguration {
@@ -453,7 +460,7 @@ export function activate(context: vscode.ExtensionContext): void {
   async function checkoutBranch(repo: string, headRefName: string): Promise<void> {
     const repoNameLowercase = repo.toLowerCase();
     const matchesRepo = (remote: IGitRemote): boolean => (remote.fetchUrl ?? remote.pushUrl ?? "").toLowerCase().includes(repoNameLowercase);
-    const gitApi = vscode.extensions.getExtension<IGitExtension>("vscode.git")?.exports.getAPI(1);
+    const gitApi = getGitApi();
     const repository = gitApi?.repositories.find((candidate) => candidate.state.remotes.some(matchesRepo));
     if (!repository) {
       void vscode.window.showErrorMessage(`No open workspace folder has a remote for ${repo}. Open the repository first.`);
@@ -467,6 +474,55 @@ export function activate(context: vscode.ExtensionContext): void {
     } catch (error) {
       void vscode.window.showErrorMessage(`Checkout failed: ${toErrorMessage(error)}`);
     }
+  }
+
+  function getGitApi(): ReturnType<IGitExtension["getAPI"]> | undefined {
+    return vscode.extensions.getExtension<IGitExtension>("vscode.git")?.exports.getAPI(1);
+  }
+
+  const localCloneDeps: ILocalCloneDeps = {
+    // an untrusted workspace folder may merely claim the repository through a forged origin
+    workspaceRepoPaths: () => (vscode.workspace.isTrusted ? (getGitApi()?.repositories ?? []).map((repository) => repository.rootUri.fsPath) : []),
+    roots: () => ghccConfig().get<string[]>("localRepos.roots", []).map((root) => expandHome(root, homedir())),
+    listRepoDirs,
+    inspectRepo: (dir) => inspectRepo(getGitApi()?.git.path ?? "git", dir),
+    getRemembered: (repo) => context.globalState.get<Record<string, string>>(LOCAL_CLONES_STATE_KEY, {})[repo.toLowerCase()],
+    setRemembered: (repo, path) => {
+      const remembered = { ...context.globalState.get<Record<string, string>>(LOCAL_CLONES_STATE_KEY, {}) };
+      if (path === undefined) {
+        delete remembered[repo.toLowerCase()];
+      } else {
+        remembered[repo.toLowerCase()] = path;
+      }
+      return context.globalState.update(LOCAL_CLONES_STATE_KEY, remembered);
+    },
+    pickAmong: async (repo, paths) => vscode.window.showQuickPick(paths, { placeHolder: `Several clones of ${repo} found — pick the one to review in` }),
+    pickFolder: async (repo) => {
+      const picked = await vscode.window.showOpenDialog({
+        canSelectFolders: true,
+        canSelectFiles: false,
+        canSelectMany: false,
+        openLabel: "Use this clone",
+        title: `Select the local clone of ${repo}`,
+      });
+      return picked?.[0]?.fsPath;
+    },
+    log: (message) => output.appendLine(`[${new Date().toISOString()}] ${message}`),
+  };
+
+  function startClaudeReviewFor(pr: IPullRequest): Promise<void> {
+    return startClaudeReview(pr, {
+      aiConfig,
+      detectAi,
+      findLocalClone: (repo) => findLocalClone(repo, localCloneDeps),
+      openTerminal: (name, cwd, commandLine) => {
+        // typed into the user's own shell (not shellPath): works with the Windows .cmd shim and keeps startup errors on screen
+        const terminal = vscode.window.createTerminal({ name, cwd });
+        terminal.show();
+        terminal.sendText(commandLine);
+      },
+      notifyError: (message) => void vscode.window.showErrorMessage(message),
+    });
   }
 
   const detailsSession = new DetailsSession({
@@ -498,6 +554,7 @@ export function activate(context: vscode.ExtensionContext): void {
     markPrReadyForReview,
     updatePrBranch,
     checkout: checkoutBranch,
+    startClaudeReview: startClaudeReviewFor,
     recordApproval: (prId, headRefOid) => approvalOverlay.record(prId, headRefOid),
     refresh,
     notify: {
@@ -659,6 +716,13 @@ export function activate(context: vscode.ExtensionContext): void {
       if (node.kind === "pr") {
         // fork PRs are not detectable from the tree row: the checkout simply fails with a clear git error
         void checkoutBranch(node.pr.repo, node.pr.headRefName);
+      }
+    }),
+    vscode.commands.registerCommand("githubControlCenter.reviewWithClaude", (node: TreeNode) => {
+      if (node.kind === "pr") {
+        startClaudeReviewFor(node.pr).catch((error: unknown) => {
+          void vscode.window.showErrorMessage(`Review with Claude failed: ${toErrorMessage(error)}`);
+        });
       }
     }),
     vscode.commands.registerCommand("githubControlCenter.muteRepo", async (node: TreeNode) => {

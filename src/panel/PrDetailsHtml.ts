@@ -576,7 +576,7 @@ function renderTimelineItem(item: IPrTimelineItem, prUrl: string, now: number): 
 const FAILING_CHECK_STATES = new Set(["FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "CANCELLED", "ACTION_REQUIRED"]);
 const PASSED_CHECK_STATES = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 
-function renderMergeBox(details: IPrDetails, defaultUpdateMethod: UpdateBranchMethod): string {
+function renderMergeBox(details: IPrDetails, defaultUpdateMethod: UpdateBranchMethod, isAiAvailable: boolean): string {
   const decision = details.reviewDecision ? (REVIEW_DECISION_LABELS[details.reviewDecision] ?? details.reviewDecision) : "● No review required";
   const decisionClass = details.reviewDecision === "APPROVED" ? "ok" : details.reviewDecision === "CHANGES_REQUESTED" ? "ko" : "neutral";
 
@@ -631,6 +631,10 @@ function renderMergeBox(details: IPrDetails, defaultUpdateMethod: UpdateBranchMe
   const actionButtons: string[] = [];
   if (isOpen) {
     actionButtons.push(`<button id="checkout">Checkout branch</button>`);
+  }
+  const canReviewWithClaude = isOpen && isAiAvailable;
+  if (canReviewWithClaude) {
+    actionButtons.push(`<button id="claude-review">Review with Claude</button>`);
   }
   if (canMarkReady) {
     actionButtons.push(`<button id="ready" class="btn-approve">Ready for review</button>`);
@@ -798,6 +802,8 @@ export function renderPrDetailsHtml(
   const timelineItems = renderTimeline(processedDetails.timeline, processedDetails.url, now);
   const olderLink = processedDetails.timelineTruncated ? `<a class="older-link" href="${escapeHtml(processedDetails.url)}">View older conversation on GitHub</a>` : "";
   const mermaidSupport = renderMermaidSupport(processedDetails, nonce, mermaidScriptUri);
+  // a brief state is only passed when the AI CLI was detected: the Claude review button shares that gate
+  const isAiAvailable = brief !== undefined;
 
   const body = `
   ${renderHeader(processedDetails, brief)}
@@ -809,7 +815,7 @@ export function renderPrDetailsHtml(
         ${timelineItems}
       </div>
       ${olderLink}
-      ${renderMergeBox(processedDetails, defaultUpdateMethod)}
+      ${renderMergeBox(processedDetails, defaultUpdateMethod, isAiAvailable)}
       ${renderComposer(processedDetails)}
     </main>
     ${renderSidebar(processedDetails)}
@@ -848,6 +854,7 @@ export function renderPrDetailsHtml(
     wire("ready", () => ({ command: "readyForReview" }));
     wire("update-branch", () => ({ command: "updateBranch", method: document.getElementById("update-method").value }));
     wire("checkout", () => ({ command: "checkout" }));
+    wire("claude-review", () => ({ command: "claudeReview" }));
     wire("checkout-branch", () => ({ command: "checkout" }));
 
     // the branch name never leaves the webview: copied via the clipboard API, no message posted
