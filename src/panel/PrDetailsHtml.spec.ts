@@ -803,4 +803,51 @@ describe("renderPrDetailsHtml", () => {
       expect(html).toContain("Claude CLI failed: run /login");
     });
   });
+
+  describe("Claude review button", () => {
+    function renderWithAi(overrides: Partial<IPrDetails> = {}): string {
+      return renderPrDetailsHtml(buildDetails(overrides), NONCE, NOW, undefined, "REBASE", { status: "idle" });
+    }
+
+    it("should render the Claude review button on an open PR when a brief state is provided", () => {
+      expect(renderWithAi()).toMatch(/<button id="claude-review" class="icon-button"><svg[^>]*aria-hidden="true">.*?<\/svg>Review with Claude<\/button>/);
+    });
+
+    it("should hide the Claude review button without a brief state", () => {
+      expect(render()).not.toContain('id="claude-review"');
+    });
+
+    it("should hide the Claude review button on a closed PR", () => {
+      expect(renderWithAi({ state: "MERGED" })).not.toContain('id="claude-review"');
+      expect(renderWithAi({ state: "CLOSED" })).not.toContain('id="claude-review"');
+    });
+
+    it("should wire the Claude review button to a payload-free message", () => {
+      expect(renderWithAi()).toContain('wire("claude-review", () => ({ command: "claudeReview" }))');
+    });
+
+    it("should render a second Claude review button next to Brief me on an open PR", () => {
+      expect(renderWithAi()).toMatch(
+        /<button id="brief">✨ Brief me<\/button><button id="claude-review-header" class="icon-button"><svg[^>]*aria-hidden="true">.*?<\/svg>Review with Claude<\/button>/,
+      );
+    });
+
+    it("should hide the header Claude review button on a closed PR while keeping Brief me", () => {
+      const html = renderWithAi({ state: "MERGED" });
+
+      expect(html).toContain('id="brief"');
+      expect(html).not.toContain('id="claude-review-header"');
+    });
+
+    it("should wire the header Claude review button to the same payload-free message", () => {
+      expect(renderWithAi()).toContain('wire("claude-review-header", () => ({ command: "claudeReview" }))');
+    });
+
+    it("should hide both Claude review buttons when the brief state is unavailable", () => {
+      const html = renderPrDetailsHtml(buildDetails(), NONCE, NOW, undefined, "REBASE", { status: "unavailable" });
+
+      expect(html).not.toContain('id="claude-review"');
+      expect(html).not.toContain('id="claude-review-header"');
+    });
+  });
 });

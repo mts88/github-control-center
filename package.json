@@ -204,6 +204,12 @@
         "icon": "$(git-branch)"
       },
       {
+        "command": "githubControlCenter.reviewWithClaude",
+        "title": "Review with Claude",
+        "category": "GitHub Control Center",
+        "icon": "$(sparkle)"
+      },
+      {
         "command": "githubControlCenter.muteOrg",
         "title": "Mute Organization",
         "category": "GitHub Control Center"
@@ -351,24 +357,37 @@
               "sonnet",
               "haiku",
               "opus",
+              "fable",
               ""
             ],
             "enumItemLabels": [
               "Sonnet",
               "Haiku",
               "Opus",
+              "Fable",
               "CLI default"
             ],
             "enumDescriptions": [
               "Fast and balanced — recommended for PR briefs",
               "Fastest and cheapest",
-              "Most capable, slower and more expensive",
+              "Very capable, slower and more expensive than Sonnet",
+              "Most capable, slowest and most expensive",
               "Whatever the Claude CLI is configured to use"
             ],
             "default": "sonnet",
             "scope": "machine",
             "order": 4,
             "description": "Model passed to `claude --model`. Used only when the AI backend is Claude Code. Machine-scoped: a workspace cannot point it at an arbitrary value."
+          },
+          "githubControlCenter.localRepos.roots": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "scope": "machine",
+            "order": 5,
+            "description": "Folders whose immediate sub-folders are searched for local clones when starting a Claude review (e.g. ~/Projects). A clone matches when its origin remote is the pull request's repository. Machine-scoped: a workspace cannot override it."
           }
         }
       }
@@ -457,9 +476,18 @@
         {
           "command": "githubControlCenter.checkoutPr",
           "when": "false"
+        },
+        {
+          "command": "githubControlCenter.reviewWithClaude",
+          "when": "false"
         }
       ],
       "view/item/context": [
+        {
+          "command": "githubControlCenter.reviewWithClaude",
+          "when": "(view == githubControlCenter.toReview || view == githubControlCenter.reviewed || view == githubControlCenter.mine) && viewItem == pr",
+          "group": "0_review@1"
+        },
         {
           "command": "githubControlCenter.checkoutPr",
           "when": "(view == githubControlCenter.toReview || view == githubControlCenter.reviewed || view == githubControlCenter.mine) && viewItem == pr",

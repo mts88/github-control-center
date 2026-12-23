@@ -40,6 +40,8 @@ export interface IDetailsSessionDeps {
   markPrReadyForReview(token: string, prId: string): Promise<void>;
   updatePrBranch(token: string, prId: string, method: UpdateBranchMethod): Promise<void>;
   checkout(repo: string, headRefName: string): Promise<void>;
+  /** opens a terminal with Claude Code reviewing the PR in a worktree; reports its own user-facing errors */
+  startClaudeReview(pr: IPullRequest): Promise<void>;
   /** feeds the ApprovalOverlay so a fresh APPROVE renders in the Reviewed view before GitHub's search index catches up */
   recordApproval(prId: string, headRefOid: string): void;
   refresh(): Promise<void>;
@@ -74,6 +76,9 @@ export class DetailsSession {
   // a confirmation modal is open: the webview has already frozen its buttons but mutationInFlight
   // is not set yet — a silent re-render here would unfreeze them under the still-open dialog
   private confirmModalOpen = false;
+  // a Claude review launch is awaiting CLI detection or a clone picker: a silent re-render can
+  // thaw the buttons meanwhile, and a second click must not open a second terminal
+  private claudeReviewLaunching = false;
   // background refreshes are skipped while a draft comment sits in the composer: a full HTML
   // replace would wipe it
   private composerHasText = false;
@@ -409,6 +414,10 @@ export class DetailsSession {
         await this.checkoutPrBranch();
         return;
       }
+      case "claudeReview": {
+        await this.startClaudeReviewFor(pr);
+        return;
+      }
       default: {
         // exhaustiveness guard: a new IPanelMessage variant must be handled above, or this fails to compile
         const exhaustive: never = message;
@@ -431,6 +440,25 @@ export class DetailsSession {
     }
     await this.deps.checkout(details.repo, details.headRefName);
     this.deps.panel.reenableActions();
+  }
+
+  private async startClaudeReviewFor(pr: IPullRequest): Promise<void> {
+    if (this.claudeReviewLaunching) {
+      return;
+    }
+    this.claudeReviewLaunching = true;
+    try {
+      await this.deps.startClaudeReview(pr);
+    } catch (error) {
+      this.deps.notify.error(`Review with Claude failed: ${toErrorMessage(error)}`);
+    } finally {
+      this.claudeReviewLaunching = false;
+      // the clone picker can stay open for a long time: every exit path must thaw the panel —
+      // except under a mutation or confirmation modal started meanwhile, which own the freeze
+      if (!this.mutationInFlight && !this.confirmModalOpen) {
+        this.deps.panel.reenableActions();
+      }
+    }
   }
 
   // probe the CLI once, lazily, on the first panel that could show the brief button

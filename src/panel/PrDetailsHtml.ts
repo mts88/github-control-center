@@ -216,6 +216,7 @@ const BASE_STYLE = `
     color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
   }
   button:disabled { opacity: 0.5; cursor: default; }
+  .icon-button { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
   .btn-merge, .btn-approve { background: var(--gr-green); color: #fff; }
   .btn-danger { background: var(--gr-red); color: #fff; }
   select {
@@ -337,8 +338,17 @@ function renderAvatar(avatarUrl: string, author: string): string {
   return `<img class="avatar" src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(author)}">`;
 }
 
+// declared above its first use: both Claude review buttons (header and merge box) render it
+const REVIEW_ICON_SVG =
+  '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M1.75 1h12.5c.966 0 1.75.784 1.75 1.75v8.5A1.75 1.75 0 0 1 14.25 13H8.061l-2.574 2.573A1.458 1.458 0 0 1 3 14.543V13H1.75A1.75 1.75 0 0 1 0 11.25v-8.5C0 1.784.784 1 1.75 1ZM1.5 2.75v8.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h6.5a.25.25 0 0 0 .25-.25v-8.5a.25.25 0 0 0-.25-.25H1.75a.25.25 0 0 0-.25.25Zm5.28 1.72a.75.75 0 0 1 0 1.06L5.31 7l1.47 1.47a.751.751 0 0 1-.018 1.042.751.751 0 0 1-1.042.018l-2-2a.75.75 0 0 1 0-1.06l2-2a.75.75 0 0 1 1.06 0Zm2.44 0a.75.75 0 0 1 1.06 0l2 2a.75.75 0 0 1 0 1.06l-2 2a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L10.69 7 9.22 5.53a.75.75 0 0 1 0-1.06Z"/></svg>';
+
+/** a brief state is only passed when the AI CLI was detected: every AI action shares this gate */
+function isAiAvailable(brief?: IBriefState): boolean {
+  return brief !== undefined && brief.status !== "unavailable";
+}
+
 function renderBriefButton(brief?: IBriefState): string {
-  if (!brief || brief.status === "unavailable") {
+  if (!brief || !isAiAvailable(brief)) {
     return "";
   }
   // a fresh done summary is disabled by design: it's a snapshot of the head commit — a new
@@ -355,13 +365,15 @@ function renderBriefButton(brief?: IBriefState): string {
 }
 
 // dedicated row under the state pill — future action buttons land here too
-function renderHeaderActions(brief?: IBriefState): string {
+function renderHeaderActions(brief: IBriefState | undefined, isOpen: boolean): string {
   const briefButton = renderBriefButton(brief);
   if (!briefButton) {
     return "";
   }
+  // same action as the merge-box button, offered where the other AI action lives
+  const reviewButton = isOpen ? `<button id="claude-review-header" class="icon-button">${REVIEW_ICON_SVG}Review with Claude</button>` : "";
   return `
-    <div class="header-actions">${briefButton}</div>`;
+    <div class="header-actions">${briefButton}${reviewButton}</div>`;
 }
 
 // escape first, then style paired backticks and ** bold **: the wrapped content is
@@ -480,7 +492,7 @@ function renderHeader(details: IPrDetails, brief?: IBriefState): string {
         into <span class="branch">${escapeHtml(details.baseRefName)}</span>
         from <span class="branch" id="head-branch">${escapeHtml(details.headRefName)}</span><button id="copy-branch" class="branch-action" data-tooltip="Copy branch name" aria-label="Copy branch name"><span class="copy-icon">${COPY_ICON_SVG}</span><span class="copied-icon">${CHECK_ICON_SVG}</span></button>${details.state === "OPEN" ? `<button id="checkout-branch" class="branch-action" data-tooltip="Checkout branch" aria-label="Checkout branch">${BRANCH_ICON_SVG}</button>` : ""}
       </span>
-    </div>${renderHeaderActions(brief)}
+    </div>${renderHeaderActions(brief, details.state === "OPEN")}
   </header>`;
 }
 
@@ -576,7 +588,7 @@ function renderTimelineItem(item: IPrTimelineItem, prUrl: string, now: number): 
 const FAILING_CHECK_STATES = new Set(["FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "CANCELLED", "ACTION_REQUIRED"]);
 const PASSED_CHECK_STATES = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 
-function renderMergeBox(details: IPrDetails, defaultUpdateMethod: UpdateBranchMethod): string {
+function renderMergeBox(details: IPrDetails, defaultUpdateMethod: UpdateBranchMethod, canUseAi: boolean): string {
   const decision = details.reviewDecision ? (REVIEW_DECISION_LABELS[details.reviewDecision] ?? details.reviewDecision) : "● No review required";
   const decisionClass = details.reviewDecision === "APPROVED" ? "ok" : details.reviewDecision === "CHANGES_REQUESTED" ? "ko" : "neutral";
 
@@ -631,6 +643,10 @@ function renderMergeBox(details: IPrDetails, defaultUpdateMethod: UpdateBranchMe
   const actionButtons: string[] = [];
   if (isOpen) {
     actionButtons.push(`<button id="checkout">Checkout branch</button>`);
+  }
+  const canReviewWithClaude = isOpen && canUseAi;
+  if (canReviewWithClaude) {
+    actionButtons.push(`<button id="claude-review" class="icon-button">${REVIEW_ICON_SVG}Review with Claude</button>`);
   }
   if (canMarkReady) {
     actionButtons.push(`<button id="ready" class="btn-approve">Ready for review</button>`);
@@ -809,7 +825,7 @@ export function renderPrDetailsHtml(
         ${timelineItems}
       </div>
       ${olderLink}
-      ${renderMergeBox(processedDetails, defaultUpdateMethod)}
+      ${renderMergeBox(processedDetails, defaultUpdateMethod, isAiAvailable(brief))}
       ${renderComposer(processedDetails)}
     </main>
     ${renderSidebar(processedDetails)}
@@ -848,6 +864,8 @@ export function renderPrDetailsHtml(
     wire("ready", () => ({ command: "readyForReview" }));
     wire("update-branch", () => ({ command: "updateBranch", method: document.getElementById("update-method").value }));
     wire("checkout", () => ({ command: "checkout" }));
+    wire("claude-review", () => ({ command: "claudeReview" }));
+    wire("claude-review-header", () => ({ command: "claudeReview" }));
     wire("checkout-branch", () => ({ command: "checkout" }));
 
     // the branch name never leaves the webview: copied via the clipboard API, no message posted
