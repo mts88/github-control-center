@@ -24,6 +24,8 @@ function buildPr(overrides: Partial<IPullRequest> = {}): IPullRequest {
     headRefName: "feature",
     baseRefOid: "base-oid",
     headRefOid: "head-oid",
+    isCrossRepository: false,
+    viewerDidAuthor: false,
     ...overrides,
   };
 }

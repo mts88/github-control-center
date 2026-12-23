@@ -39,6 +39,8 @@ const PR_FIELDS = `
     headRefName
     baseRefOid
     headRefOid
+    isCrossRepository
+    viewerDidAuthor
     author { login }
     repository { nameWithOwner }
     viewerLatestReview { state commit { oid } submittedAt }
@@ -71,6 +73,8 @@ interface IGraphQlPrNode {
   headRefName: string;
   baseRefOid: string;
   headRefOid: string;
+  isCrossRepository: boolean;
+  viewerDidAuthor: boolean;
   author: { login: string } | null;
   repository: { nameWithOwner: string };
   viewerLatestReview: { state: string; commit: { oid: string } | null; submittedAt: string } | null;
@@ -691,6 +695,8 @@ function toPullRequest(node: IGraphQlPrNode & { id: string }): IPullRequest {
     headRefName: node.headRefName,
     baseRefOid: node.baseRefOid,
     headRefOid: node.headRefOid,
+    isCrossRepository: node.isCrossRepository,
+    viewerDidAuthor: node.viewerDidAuthor,
   };
 }
 

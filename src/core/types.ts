@@ -20,6 +20,9 @@ export interface IPullRequest {
   headRefName: string;
   baseRefOid: string;
   headRefOid: string;
+  /** the head branch lives in another repository (a fork) */
+  isCrossRepository: boolean;
+  viewerDidAuthor: boolean;
 }
 
 export type FileChangeType = "ADDED" | "MODIFIED" | "DELETED" | "RENAMED" | "COPIED" | "CHANGED";

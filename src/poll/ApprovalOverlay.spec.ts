@@ -28,6 +28,8 @@ function buildPr(overrides: IPrOverrides = {}): IPullRequest {
     headRefName: "feature/thing",
     baseRefOid: "base-oid",
     headRefOid: overrides.headRefOid ?? "head-oid",
+    isCrossRepository: false,
+    viewerDidAuthor: false,
   };
 }
 
