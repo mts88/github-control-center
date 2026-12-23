@@ -28,18 +28,34 @@ export type LocalCloneResult =
 
 const SCAN_BATCH_SIZE = 8;
 
+const GITHUB_HOST = "github.com";
+const HTTP_HOST_PATTERN = /^https?:\/\/(?:[^/@]*@)?([^/:]+)/i;
+const SSH_URL_PATTERN = /^ssh:\/\//i;
+// user@host:path — a one-letter "host" is a Windows drive, not a remote
+const SCP_LIKE_PATTERN = /^[^/\\:]{2,}:(?!\/\/)/;
+
 /**
- * True when a remote URL points at `owner/repo`. The host is deliberately ignored: SSH host
- * aliases (`git@github-work:owner/repo.git`) are common and still name the same repository.
+ * True when the URL can only reach GitHub: an http(s) URL must name github.com, while SSH forms
+ * keep any host because aliases (`git@github-work:owner/repo.git`) are common. Local paths and
+ * other schemes are mirrors at best — Claude would fetch the pull request from the wrong place.
  */
+function isGithubRemote(url: string): boolean {
+  const httpHost = HTTP_HOST_PATTERN.exec(url)?.[1];
+  if (httpHost !== undefined) {
+    return httpHost.toLowerCase() === GITHUB_HOST;
+  }
+  return SSH_URL_PATTERN.test(url) || SCP_LIKE_PATTERN.test(url);
+}
+
+/** True when a remote URL points at `owner/repo` on GitHub (see `isGithubRemote` for the host rule). */
 export function matchesRepo(originUrl: string, repo: string): boolean {
-  const segments = originUrl
-    .trim()
+  const url = originUrl.trim();
+  const segments = url
     .replace(/\/+$/, "")
     .replace(/\.git$/i, "")
     .split(/[/:]/);
   const ownerAndName = segments.slice(-2).join("/");
-  return ownerAndName.toLowerCase() === repo.toLowerCase();
+  return isGithubRemote(url) && ownerAndName.toLowerCase() === repo.toLowerCase();
 }
 
 /** the main checkout of an inspected directory when its origin is `repo`, undefined otherwise */
