@@ -29,6 +29,7 @@ import { expandHome, inspectRepo, listRepoDirs } from "./claudeReview/localClone
 import { BriefStore, type PersistedBrief } from "./brief/briefState";
 import { DetailsSession } from "./panel/DetailsSession";
 import { toErrorMessage } from "./core/errors";
+import { readGitApi } from "./core/gitApi";
 import { toThreadPosition } from "./review/reviewThreads";
 import { ApprovalOverlay } from "./poll/ApprovalOverlay";
 import { applyFilters, partitionReviewed } from "./poll/filters";
@@ -477,7 +478,7 @@ export function activate(context: vscode.ExtensionContext): void {
   }
 
   function getGitApi(): ReturnType<IGitExtension["getAPI"]> | undefined {
-    return vscode.extensions.getExtension<IGitExtension>("vscode.git")?.exports.getAPI(1);
+    return readGitApi(vscode.extensions.getExtension<IGitExtension>("vscode.git"));
   }
 
   const localCloneDeps: ILocalCloneDeps = {
