@@ -825,5 +825,27 @@ describe("renderPrDetailsHtml", () => {
     it("should wire the Claude review button to a payload-free message", () => {
       expect(renderWithAi()).toContain('wire("claude-review", () => ({ command: "claudeReview" }))');
     });
+
+    it("should render a second Claude review button next to Brief me on an open PR", () => {
+      expect(renderWithAi()).toContain('<button id="brief">✨ Brief me</button><button id="claude-review-header">Review with Claude</button>');
+    });
+
+    it("should hide the header Claude review button on a closed PR while keeping Brief me", () => {
+      const html = renderWithAi({ state: "MERGED" });
+
+      expect(html).toContain('id="brief"');
+      expect(html).not.toContain('id="claude-review-header"');
+    });
+
+    it("should wire the header Claude review button to the same payload-free message", () => {
+      expect(renderWithAi()).toContain('wire("claude-review-header", () => ({ command: "claudeReview" }))');
+    });
+
+    it("should hide both Claude review buttons when the brief state is unavailable", () => {
+      const html = renderPrDetailsHtml(buildDetails(), NONCE, NOW, undefined, "REBASE", { status: "unavailable" });
+
+      expect(html).not.toContain('id="claude-review"');
+      expect(html).not.toContain('id="claude-review-header"');
+    });
   });
 });
