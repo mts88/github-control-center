@@ -12,6 +12,8 @@ let repo: string;
 let linkedWorktree: string;
 let repoWithoutOrigin: string;
 let plainFolder: string;
+let separateGitDirRepo: string;
+let bareRepo: string;
 
 function git(cwd: string, ...args: string[]): void {
   execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args], {
@@ -37,6 +39,13 @@ beforeAll(() => {
   git(repo, "worktree", "add", "--quiet", linkedWorktree);
   git(repoWithoutOrigin, "init", "--quiet");
   git(hiddenRepo, "init", "--quiet");
+  // kept one level down so listRepoDirs(root) does not see them
+  const nested = join(root, "nested");
+  separateGitDirRepo = join(nested, "separate");
+  bareRepo = join(nested, "bare.git");
+  mkdirSync(nested);
+  git(nested, "init", "--quiet", "--separate-git-dir", join(nested, "gitdir"), separateGitDirRepo);
+  git(nested, "init", "--quiet", "--bare", bareRepo);
 });
 
 afterAll(() => {
@@ -84,6 +93,14 @@ describe("inspectRepo", () => {
 
   it("reports an undefined origin for a repository without one", async () => {
     await expect(inspectRepo("git", repoWithoutOrigin)).resolves.toEqual({ mainCheckout: repoWithoutOrigin, origin: undefined });
+  });
+
+  it("resolves a repository whose git directory lives elsewhere to its working tree", async () => {
+    await expect(inspectRepo("git", separateGitDirRepo)).resolves.toEqual({ mainCheckout: separateGitDirRepo, origin: undefined });
+  });
+
+  it("returns undefined for a bare repository, which has no working tree to review in", async () => {
+    await expect(inspectRepo("git", bareRepo)).resolves.toBeUndefined();
   });
 
   it("returns undefined for a folder that is not a repository", async () => {
