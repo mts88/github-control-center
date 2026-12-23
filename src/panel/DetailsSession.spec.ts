@@ -746,5 +746,64 @@ describe("DetailsSession", () => {
       expect(deps.notify.error).toHaveBeenCalledWith("Review with Claude failed: terminal exploded");
       expect(deps.panel.reenableActions).toHaveBeenCalledTimes(1);
     });
+
+    it("drops a second Claude review request while the first launch is still running", async () => {
+      let finishLaunch: () => void = () => {};
+      const deps = buildDeps();
+      deps.startClaudeReview = vi.fn().mockReturnValue(new Promise<void>((resolve) => (finishLaunch = resolve)));
+      const session = new DetailsSession(deps);
+      await session.openPrDetails(buildPr());
+
+      session.handleMessage({ command: "claudeReview" });
+      session.handleMessage({ command: "claudeReview" });
+      await flush();
+
+      expect(deps.startClaudeReview).toHaveBeenCalledTimes(1);
+
+      finishLaunch();
+      await flush();
+      session.handleMessage({ command: "claudeReview" });
+      await flush();
+
+      expect(deps.startClaudeReview).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not re-enable the panel when the launch settles during a mutation", async () => {
+      let finishLaunch: () => void = () => {};
+      const deps = buildDeps();
+      deps.startClaudeReview = vi.fn().mockReturnValue(new Promise<void>((resolve) => (finishLaunch = resolve)));
+      deps.mergePr = vi.fn().mockReturnValue(new Promise<void>(() => {}));
+      const session = new DetailsSession(deps);
+      await session.openPrDetails(buildPr());
+
+      session.handleMessage({ command: "claudeReview" });
+      session.handleMessage({ command: "merge", method: "SQUASH" });
+      await flush();
+      expect(deps.mergePr).toHaveBeenCalled();
+
+      finishLaunch();
+      await flush();
+
+      expect(deps.panel.reenableActions).not.toHaveBeenCalled();
+    });
+
+    it("does not re-enable the panel when the launch settles under a confirmation modal", async () => {
+      let finishLaunch: () => void = () => {};
+      const deps = buildDeps();
+      deps.startClaudeReview = vi.fn().mockReturnValue(new Promise<void>((resolve) => (finishLaunch = resolve)));
+      deps.promptModal = vi.fn().mockReturnValue(new Promise<boolean>(() => {}));
+      const session = new DetailsSession(deps);
+      await session.openPrDetails(buildPr());
+
+      session.handleMessage({ command: "claudeReview" });
+      session.handleMessage({ command: "merge", method: "SQUASH" });
+      await flush();
+      expect(deps.promptModal).toHaveBeenCalled();
+
+      finishLaunch();
+      await flush();
+
+      expect(deps.panel.reenableActions).not.toHaveBeenCalled();
+    });
   });
 });
