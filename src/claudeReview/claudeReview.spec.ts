@@ -7,6 +7,8 @@ const REVIEWER_NOTE =
   "You are reviewing pull request #12 as a reviewer, not as its author. Report findings only: do not modify, commit or push code.";
 const VERIFICATION_NOTE =
   "Treat the findings of the code review as candidates. Before presenting them, unless the review already verified them, hand the whole list to one fresh subagent that gets each claim and its file location but not your reasoning, works read-only, reads the actual code and tries to refute each claim. Then present every finding with a verdict - confirmed, downgraded or refuted - and the file and line that support the verdict. Keep refuted findings in the list.";
+const COMMENT_DRAFT_NOTE =
+  "For every confirmed or downgraded finding, also draft the comment to leave on the pull request, in the language the pull request is written in: friendly, constructive and brief. Do not post anything to GitHub: the drafts stay in this session.";
 const SHELL_UNSAFE_PATTERN = /["$`\\!%\n]/;
 const MAX_LINE_LENGTH = 1000;
 const MISSING_CLI_MESSAGE = "Claude Code CLI not found. Check the githubControlCenter.ai.claude.command setting.";
@@ -64,8 +66,10 @@ describe("buildReviewCommandLine", () => {
     expect(buildReviewCommandLine("claude", 12, false)).toBe(expectedLine("claude"));
   });
 
-  it("puts the reviewer note before the verification note when reviewing someone else's PR", () => {
-    expect(buildReviewCommandLine("claude", 12, true)).toBe(expectedLine("claude", `${REVIEWER_NOTE} ${VERIFICATION_NOTE}`));
+  it("sends the reviewer, verification and comment draft notes in that order when reviewing someone else's PR", () => {
+    expect(buildReviewCommandLine("claude", 12, true)).toBe(
+      expectedLine("claude", `${REVIEWER_NOTE} ${VERIFICATION_NOTE} ${COMMENT_DRAFT_NOTE}`),
+    );
   });
 
   it.each([true, false])("keeps the appended system prompt safe to type inside double quotes (asReviewer: %s)", (asReviewer) => {
