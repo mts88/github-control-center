@@ -13,11 +13,12 @@ export interface IClaudeReviewDeps {
 const CLAUDE_BACKEND = "claude-code";
 // characters no supported shell treats specially in a command word
 const PLAIN_COMMAND_PATTERN = /^[\w./\\:@~+-]+$/;
-// typed inside double quotes into five shells: no double quote, $, backtick, backslash, ! or % (the spec enforces it)
+// typed inside double quotes into five shells: no double quote, $, backtick, backslash, ! or %. Kept short on purpose:
+// a macOS terminal still in canonical mode drops a typed line of 1024 bytes or more (the spec enforces both)
 const VERIFICATION_NOTE =
-  "Treat the findings of the code review as candidates. Before presenting them, unless the review already verified them, hand the whole list to one fresh subagent that gets each claim and its file location but not your reasoning, works read-only, reads the actual code and tries to refute each claim. Then present every finding with a verdict - confirmed, downgraded or refuted - and the file and line that support the verdict. Keep refuted findings in the list.";
+  "Treat the review findings as candidates. Unless the review already verified them, have one fresh read-only subagent, given each claim and its location but not your reasoning, try to refute them against the actual code. Then list every finding, refuted ones included, with a verdict - confirmed, downgraded or refuted - and the file and line behind it.";
 const COMMENT_DRAFT_NOTE =
-  "For every confirmed or downgraded finding, also draft the comment to leave on the pull request, in the language the pull request is written in: friendly, constructive and brief. Do not post anything to GitHub: the drafts stay in this session.";
+  "For each confirmed or downgraded finding also draft a pull request comment in the language of the pull request: friendly, constructive and brief. Never post to GitHub: drafts stay in this session.";
 const MISSING_CLI_MESSAGE = "Claude Code CLI not found. Check the githubControlCenter.ai.claude.command setting.";
 
 /**
