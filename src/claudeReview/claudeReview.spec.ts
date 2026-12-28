@@ -5,7 +5,15 @@ import type { LocalCloneResult } from "./localClone";
 
 const REVIEWER_NOTE =
   "You are reviewing pull request #12 as a reviewer, not as its author. Report findings only: do not modify, commit or push code.";
+const VERIFICATION_NOTE =
+  "Treat the findings of the code review as candidates. Before presenting them, unless the review already verified them, hand the whole list to one fresh subagent that gets each claim and its file location but not your reasoning, works read-only, reads the actual code and tries to refute each claim. Then present every finding with a verdict - confirmed, downgraded or refuted - and the file and line that support the verdict. Keep refuted findings in the list.";
+const SHELL_UNSAFE_PATTERN = /["$`\\!%\n]/;
+const MAX_LINE_LENGTH = 1000;
 const MISSING_CLI_MESSAGE = "Claude Code CLI not found. Check the githubControlCenter.ai.claude.command setting.";
+
+function expectedLine(binary: string, notes: string = VERIFICATION_NOTE): string {
+  return `${binary} --worktree "#12" --append-system-prompt "${notes}" "/code-review 12"`;
+}
 
 function buildPr(overrides: Partial<IPullRequest> = {}): IPullRequest {
   return {
@@ -52,31 +60,38 @@ function buildDeps(options: IBuildDepsOptions = {}) {
 }
 
 describe("buildReviewCommandLine", () => {
-  it("builds the worktree and review command for the author's own PR", () => {
-    expect(buildReviewCommandLine("claude", 12, false)).toBe('claude --worktree "#12" "/code-review 12"');
+  it("builds the worktree and review command with the verification note for the author's own PR", () => {
+    expect(buildReviewCommandLine("claude", 12, false)).toBe(expectedLine("claude"));
   });
 
-  it("adds the reviewer note when reviewing someone else's PR", () => {
-    expect(buildReviewCommandLine("claude", 12, true)).toBe(
-      `claude --worktree "#12" --append-system-prompt "${REVIEWER_NOTE}" "/code-review 12"`,
-    );
+  it("puts the reviewer note before the verification note when reviewing someone else's PR", () => {
+    expect(buildReviewCommandLine("claude", 12, true)).toBe(expectedLine("claude", `${REVIEWER_NOTE} ${VERIFICATION_NOTE}`));
+  });
+
+  it.each([true, false])("keeps the appended system prompt safe to type inside double quotes (asReviewer: %s)", (asReviewer) => {
+    const line = buildReviewCommandLine("claude", 12, asReviewer);
+    const appendedPrompt = line.slice(line.indexOf('--append-system-prompt "') + '--append-system-prompt "'.length, line.lastIndexOf('" "/code-review'));
+
+    expect(appendedPrompt).toContain(VERIFICATION_NOTE);
+    expect(appendedPrompt).not.toMatch(SHELL_UNSAFE_PATTERN);
+    expect(line.length).toBeLessThan(MAX_LINE_LENGTH);
   });
 
   it("quotes a command path containing spaces", () => {
-    expect(buildReviewCommandLine("/opt/my tools/claude", 12, false)).toBe('"/opt/my tools/claude" --worktree "#12" "/code-review 12"');
+    expect(buildReviewCommandLine("/opt/my tools/claude", 12, false)).toBe(expectedLine('"/opt/my tools/claude"'));
   });
 
   it.each(["/Users/o'brien/bin/claude", "/opt/tools(x86)/claude", "/opt/a&b/claude", "/opt/a;b/claude"])(
     "quotes a command path holding the shell metacharacter in %s",
     (command) => {
-      expect(buildReviewCommandLine(command, 12, false)).toBe(`"${command}" --worktree "#12" "/code-review 12"`);
+      expect(buildReviewCommandLine(command, 12, false)).toBe(expectedLine(`"${command}"`));
     },
   );
 
   it.each(["C:\\Users\\me\\AppData\\Roaming\\npm\\claude.cmd", "~/.local/bin/claude", "/opt/claude-2.1/bin/claude", "claude"])(
     "leaves the plain command path %s unquoted (a quoted command breaks PowerShell)",
     (command) => {
-      expect(buildReviewCommandLine(command, 12, false)).toBe(`${command} --worktree "#12" "/code-review 12"`);
+      expect(buildReviewCommandLine(command, 12, false)).toBe(expectedLine(command));
     },
   );
 });
@@ -93,7 +108,7 @@ describe("startClaudeReview", () => {
     expect(deps.notifyError).not.toHaveBeenCalled();
   });
 
-  it("omits the reviewer note on the viewer's own PR", async () => {
+  it("sends only the verification note on the viewer's own PR", async () => {
     const deps = buildDeps();
 
     await startClaudeReview(buildPr({ viewerDidAuthor: true }), deps);
