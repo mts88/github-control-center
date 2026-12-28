@@ -13,25 +13,24 @@ export interface IClaudeReviewDeps {
 const CLAUDE_BACKEND = "claude-code";
 // characters no supported shell treats specially in a command word
 const PLAIN_COMMAND_PATTERN = /^[\w./\\:@~+-]+$/;
+// typed inside double quotes into five shells: no double quote, $, backtick, backslash, ! or % (the spec enforces it)
+const VERIFICATION_NOTE =
+  "Treat the findings of the code review as candidates. Before presenting them, unless the review already verified them, hand the whole list to one fresh subagent that gets each claim and its file location but not your reasoning, works read-only, reads the actual code and tries to refute each claim. Then present every finding with a verdict - confirmed, downgraded or refuted - and the file and line that support the verdict. Keep refuted findings in the list.";
 const MISSING_CLI_MESSAGE = "Claude Code CLI not found. Check the githubControlCenter.ai.claude.command setting.";
 
 /**
  * The line typed into the user's shell. Double quotes only, so the arguments are valid in bash,
  * zsh, fish, PowerShell and cmd. Nothing fetched from GitHub but the numeric PR number ever reaches it.
+ * The notes travel as a system prompt, not after /code-review: the skill reads the rest of its line as the review target.
  */
 export function buildReviewCommandLine(command: string, prNumber: number, asReviewer: boolean): string {
   // ponytail: a quoted binary works everywhere but PowerShell (it needs `& "..."`, invalid elsewhere), so only a path
   // that needs quotes gets them. Backslashes stay bare for that reason (Git Bash eats them) and a double quote, `$`
   // or backtick is not escaped — the user's own machine-scoped setting; all documented in the README
   const binary = PLAIN_COMMAND_PATTERN.test(command) ? command : `"${command}"`;
-  const parts = [binary, "--worktree", `"#${prNumber}"`];
-  if (asReviewer) {
-    // travels as a system prompt, not after /code-review: the skill reads the rest of its line as the review target
-    const reviewerNote = `You are reviewing pull request #${prNumber} as a reviewer, not as its author. Report findings only: do not modify, commit or push code.`;
-    parts.push("--append-system-prompt", `"${reviewerNote}"`);
-  }
-  parts.push(`"/code-review ${prNumber}"`);
-  return parts.join(" ");
+  const reviewerNote = `You are reviewing pull request #${prNumber} as a reviewer, not as its author. Report findings only: do not modify, commit or push code.`;
+  const notes = asReviewer ? `${reviewerNote} ${VERIFICATION_NOTE}` : VERIFICATION_NOTE;
+  return `${binary} --worktree "#${prNumber}" --append-system-prompt "${notes}" "/code-review ${prNumber}"`;
 }
 
 async function locateClone(pr: IPullRequest, deps: IClaudeReviewDeps): Promise<string | undefined> {
