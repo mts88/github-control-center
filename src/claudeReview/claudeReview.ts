@@ -16,6 +16,8 @@ const PLAIN_COMMAND_PATTERN = /^[\w./\\:@~+-]+$/;
 // typed inside double quotes into five shells: no double quote, $, backtick, backslash, ! or % (the spec enforces it)
 const VERIFICATION_NOTE =
   "Treat the findings of the code review as candidates. Before presenting them, unless the review already verified them, hand the whole list to one fresh subagent that gets each claim and its file location but not your reasoning, works read-only, reads the actual code and tries to refute each claim. Then present every finding with a verdict - confirmed, downgraded or refuted - and the file and line that support the verdict. Keep refuted findings in the list.";
+const COMMENT_DRAFT_NOTE =
+  "For every confirmed or downgraded finding, also draft the comment to leave on the pull request, in the language the pull request is written in: friendly, constructive and brief. Do not post anything to GitHub: the drafts stay in this session.";
 const MISSING_CLI_MESSAGE = "Claude Code CLI not found. Check the githubControlCenter.ai.claude.command setting.";
 
 /**
@@ -29,7 +31,7 @@ export function buildReviewCommandLine(command: string, prNumber: number, asRevi
   // or backtick is not escaped — the user's own machine-scoped setting; all documented in the README
   const binary = PLAIN_COMMAND_PATTERN.test(command) ? command : `"${command}"`;
   const reviewerNote = `You are reviewing pull request #${prNumber} as a reviewer, not as its author. Report findings only: do not modify, commit or push code.`;
-  const notes = asReviewer ? `${reviewerNote} ${VERIFICATION_NOTE}` : VERIFICATION_NOTE;
+  const notes = asReviewer ? `${reviewerNote} ${VERIFICATION_NOTE} ${COMMENT_DRAFT_NOTE}` : VERIFICATION_NOTE;
   return `${binary} --worktree "#${prNumber}" --append-system-prompt "${notes}" "/code-review ${prNumber}"`;
 }
 
