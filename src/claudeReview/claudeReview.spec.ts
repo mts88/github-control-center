@@ -6,11 +6,14 @@ import type { LocalCloneResult } from "./localClone";
 const REVIEWER_NOTE =
   "You are reviewing pull request #12 as a reviewer, not as its author. Report findings only: do not modify, commit or push code.";
 const VERIFICATION_NOTE =
-  "Treat the findings of the code review as candidates. Before presenting them, unless the review already verified them, hand the whole list to one fresh subagent that gets each claim and its file location but not your reasoning, works read-only, reads the actual code and tries to refute each claim. Then present every finding with a verdict - confirmed, downgraded or refuted - and the file and line that support the verdict. Keep refuted findings in the list.";
+  "Treat the review findings as candidates. Unless the review already verified them, have one fresh read-only subagent, given each claim and its location but not your reasoning, try to refute them against the actual code. Then list every finding, refuted ones included, with a verdict - confirmed, downgraded or refuted - and the file and line behind it.";
 const COMMENT_DRAFT_NOTE =
-  "For every confirmed or downgraded finding, also draft the comment to leave on the pull request, in the language the pull request is written in: friendly, constructive and brief. Do not post anything to GitHub: the drafts stay in this session.";
+  "For each confirmed or downgraded finding also draft a pull request comment in the language of the pull request: friendly, constructive and brief. Never post to GitHub: drafts stay in this session.";
 const SHELL_UNSAFE_PATTERN = /["$`\\!%\n]/;
-const MAX_LINE_LENGTH = 1000;
+// a macOS terminal still in canonical mode (shell not ready yet) drops a typed line of 1024 bytes or more
+const CANONICAL_MODE_LINE_LIMIT = 1024;
+const LONG_COMMAND_PATH = `/opt/my tools/${"a".repeat(186)}`;
+const HIGH_PR_NUMBER = 99999;
 const MISSING_CLI_MESSAGE = "Claude Code CLI not found. Check the githubControlCenter.ai.claude.command setting.";
 
 function expectedLine(binary: string, notes: string = VERIFICATION_NOTE): string {
@@ -78,7 +81,13 @@ describe("buildReviewCommandLine", () => {
 
     expect(appendedPrompt).toContain(VERIFICATION_NOTE);
     expect(appendedPrompt).not.toMatch(SHELL_UNSAFE_PATTERN);
-    expect(line.length).toBeLessThan(MAX_LINE_LENGTH);
+  });
+
+  it("stays under the canonical-mode line limit with a 200-character command path and a five-digit PR number", () => {
+    const line = buildReviewCommandLine(LONG_COMMAND_PATH, HIGH_PR_NUMBER, true);
+
+    expect(LONG_COMMAND_PATH).toHaveLength(200);
+    expect(Buffer.byteLength(line)).toBeLessThan(CANONICAL_MODE_LINE_LIMIT);
   });
 
   it("quotes a command path containing spaces", () => {
