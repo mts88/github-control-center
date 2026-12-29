@@ -12,6 +12,8 @@ interface IFakeEvent {
 interface IFakeDocument {
   body: FakeElement;
   activeElement: FakeElement;
+  /** whether the page holds the keyboard focus, as opposed to the terminal or an editor */
+  hasFocus(): boolean;
   getElementById(id: string): FakeElement | null;
   createElement(tag: string): FakeElement;
 }
@@ -96,6 +98,8 @@ class FakeElement {
 interface IFakePage {
   document: IFakeDocument;
   postRows(rows: IOverviewViewRow[]): void;
+  /** the keyboard focus moves into the page, or out of it to the rest of the window */
+  setPageFocused(isFocused: boolean): void;
   /** the row node whose label is `label`, as currently rendered */
   row(label: string): FakeElement;
   /** the Copy button of that row */
@@ -117,6 +121,8 @@ function openPage(): IFakePage {
   document.body = new FakeElement(document, "body");
   document.body.className = "tab";
   document.activeElement = document.body;
+  let isPageFocused = true;
+  document.hasFocus = () => isPageFocused;
   const root = new FakeElement(document, "div");
   elementsById.set("rows", root);
   document.body.append(root);
@@ -144,7 +150,10 @@ function openPage(): IFakePage {
   function postRows(rows: IOverviewViewRow[]): void {
     messageListeners.forEach((listener) => listener({ data: { command: "rows", rows, notice: undefined } }));
   }
-  return { document, postRows, row, copyButton };
+  function setPageFocused(isFocused: boolean): void {
+    isPageFocused = isFocused;
+  }
+  return { document, postRows, setPageFocused, row, copyButton };
 }
 
 describe("review overview page script", () => {
@@ -187,6 +196,18 @@ describe("review overview page script", () => {
     page.row("acme/app #34").focus();
 
     page.postRows([first]);
+
+    expect(page.document.activeElement).toBe(page.document.body);
+  });
+
+  it("does not pull the keyboard back when the focus has left the page", () => {
+    const page = openPage();
+    page.postRows([first, second]);
+    // a click on a row shows its terminal: the row stays the page's active element, the keyboard is in the terminal
+    page.row("acme/app #34").focus();
+    page.setPageFocused(false);
+
+    page.postRows([first, { ...second, status: "idle" }]);
 
     expect(page.document.activeElement).toBe(page.document.body);
   });
