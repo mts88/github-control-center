@@ -36,6 +36,15 @@ export function parseReviewTerminalName(name: string): { repo: string; prNumber:
   return match ? { repo: match[1], prNumber: Number(match[2]) } : undefined;
 }
 
+/** The header text of the "Claude Reviews" view: how many review shells this window has, "" for none. */
+export function describeReviewShells(terminalNames: readonly string[]): string {
+  const count = terminalNames.filter((name) => parseReviewTerminalName(name) !== undefined).length;
+  if (count === 0) {
+    return "";
+  }
+  return count === 1 ? "1 shell open" : `${count} shells open`;
+}
+
 /**
  * The line typed into the user's shell. Double quotes only, so the arguments are valid in bash,
  * zsh, fish, PowerShell and cmd. Nothing fetched from GitHub but the numeric PR number ever reaches it.

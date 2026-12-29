@@ -24,7 +24,7 @@ import { ReviewController, type IPatchKey } from "./review/ReviewController";
 import { detectAi, runAiPrompt } from "./brief/ai";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { parseReviewTerminalName, startClaudeReview } from "./claudeReview/claudeReview";
+import { describeReviewShells, parseReviewTerminalName, startClaudeReview } from "./claudeReview/claudeReview";
 import { findLocalClone, type ILocalCloneDeps } from "./claudeReview/localClone";
 import { expandHome, inspectRepo, listRepoDirs } from "./claudeReview/localCloneFs";
 import { BriefStore, type PersistedBrief } from "./brief/briefState";
@@ -597,6 +597,17 @@ export function activate(context: vscode.ExtensionContext): void {
     log: (message) => output.appendLine(`[${new Date().toISOString()}] ${message}`),
     newToken: () => crypto.randomUUID(),
   });
+  // the sidebar entry point: an always-empty view whose welcome content (package.json) is the "Open Claude Reviews"
+  // button. Its header shows how many review shells are open — terminal events only, nothing is read from disk
+  const reviewsView = vscode.window.createTreeView<never>("githubControlCenter.reviews", {
+    treeDataProvider: { getChildren: () => [], getTreeItem: (item) => item },
+  });
+
+  function updateReviewsViewDescription(): void {
+    reviewsView.description = describeReviewShells(vscode.window.terminals.map((terminal) => terminal.name));
+  }
+  updateReviewsViewDescription();
+
   reviewOverviewPanel.onMessage((message) => void reviewOverview.handleMessage(message));
   reviewOverviewPanel.onVisibilityChange((isVisible) => reviewOverview.setVisible(isVisible));
 
@@ -765,6 +776,9 @@ export function activate(context: vscode.ExtensionContext): void {
     { dispose: () => clearTimeout(pollTimer) },
     { dispose: () => detailsSession.dispose() },
     { dispose: () => reviewOverview.dispose() },
+    reviewsView,
+    vscode.window.onDidOpenTerminal(updateReviewsViewDescription),
+    vscode.window.onDidCloseTerminal(updateReviewsViewDescription),
     { dispose: () => reviewOverviewPanel.dispose() },
     vscode.commands.registerCommand("githubControlCenter.openReviewOverview", () => reviewOverviewPanel.show()),
     vscode.window.onDidChangeWindowState((windowState) => {

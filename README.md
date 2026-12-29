@@ -108,7 +108,7 @@ Claude Code fetches the PR head into a worktree under `<clone>/.claude/worktrees
 
 ### Claude Reviews overview
 
-With several reviews running it is hard to tell which terminal belongs to which pull request. The **Claude Reviews** button (the checklist icon in the title bar of the three views, or **GitHub Control Center: Open Claude Reviews** in the command palette) opens a tab that lists them:
+With several reviews running it is hard to tell which terminal belongs to which pull request. The **Open Claude Reviews** button — in the **Claude Reviews** view at the bottom of the sidebar, whose header also says how many review shells are open; also the checklist icon in the title bar of the other views and **GitHub Control Center: Open Claude Reviews** in the command palette — opens a tab that lists them:
 
 - **In this window**: every review terminal opened by **Review with Claude**, with the pull request, the state of its session — `busy` (Claude is working), `idle` (it finished its turn: your move) or `no session` (the shell is open but Claude is not running in it) — how long it has been in that state, and the worktree path with a **Copy** button. Click a row to bring that terminal to the front.
 - **Elsewhere on this machine**: review sessions running in another VSCode window or an external terminal. They are listed with their state and path but cannot be focused from here, and are labelled with the clone's folder name rather than a pull request title.
