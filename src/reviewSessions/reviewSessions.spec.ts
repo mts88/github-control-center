@@ -343,6 +343,20 @@ describe("buildOverviewRows", () => {
     expect(row.status).toBe("idle");
   });
 
+  it("shows the oldest session when several fit the same terminal and there is no process table", () => {
+    const [row] = buildOverviewRows({
+      terminals: [terminal({})],
+      // without ancestry nothing tells the review from a helper Claude started later in its worktree
+      sessions: [reviewSession({ pid: 501, status: "busy", startedAt: 2 }), reviewSession({ pid: 500, status: "idle", startedAt: 1 })],
+      processTable: undefined,
+      platform: "win32",
+      isProcessAlive: alwaysAlive,
+      prs: noPrs,
+    });
+
+    expect(row.status).toBe("idle");
+  });
+
   it("orders terminals before other sessions, then by label, then by start time", () => {
     const rows = buildOverviewRows({
       terminals: [terminal({ key: "t2", repo: "acme/zeta", prNumber: 3, shellPid: 2 }), terminal({ key: "t1", repo: "acme/app", prNumber: 12, shellPid: 1 })],
