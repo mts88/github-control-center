@@ -22,12 +22,15 @@ interface IHarness {
   posted: Array<{ rows: IOverviewViewRow[]; notice: string | undefined }>;
   logged: string[];
   state: { terminals: IReviewTerminal[]; sessions: IClaudeSession[]; unreadable: string[]; table: Map<number, IProcessInfo> | undefined; now: number };
+  /** what the sessions watcher would call; undefined while nothing is watched */
+  watch: { fire: (() => void) | undefined; started: number; disposed: number };
 }
 
 function createHarness(): IHarness {
   const state: IHarness["state"] = { terminals: [terminal({})], sessions: [session({})], unreadable: [], table: processTable([500, 100]), now: 1_000_000 };
   const posted: IHarness["posted"] = [];
   const logged: string[] = [];
+  const watch: IHarness["watch"] = { fire: undefined, started: 0, disposed: 0 };
   let tokenCount = 0;
   const deps: IReviewOverviewDeps = {
     platform: "darwin",
@@ -41,8 +44,19 @@ function createHarness(): IHarness {
     now: () => state.now,
     log: (message) => void logged.push(message),
     newToken: () => `token-${(tokenCount += 1)}`,
+    watchSessions: (onChange) => {
+      watch.started += 1;
+      watch.fire = onChange;
+      return {
+        dispose: () => {
+          watch.disposed += 1;
+          watch.fire = undefined;
+        },
+      };
+    },
+    openOverview: vi.fn(),
   };
-  return { deps, controller: new ReviewOverviewController(deps), posted, logged, state };
+  return { deps, controller: new ReviewOverviewController(deps), posted, logged, state, watch };
 }
 
 describe("ReviewOverviewController", () => {
@@ -172,39 +186,142 @@ describe("ReviewOverviewController", () => {
     });
   });
 
-  describe("visibility", () => {
-    it("refreshes on becoming visible, then every three seconds, and stops when hidden", async () => {
+  describe("while a surface is visible", () => {
+    it("refreshes at once, then only every thirty seconds as a safety net", async () => {
       const { controller, deps } = createHarness();
 
-      controller.setVisible(true);
+      controller.setSurfaceVisible("tab", true);
       await vi.advanceTimersByTimeAsync(0);
       expect(deps.readSessions).toHaveBeenCalledTimes(1);
 
-      await vi.advanceTimersByTimeAsync(6_000);
-      expect(deps.readSessions).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect(deps.readSessions).toHaveBeenCalledTimes(1);
 
-      controller.setVisible(false);
-      await vi.advanceTimersByTimeAsync(9_000);
-      expect(deps.readSessions).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(deps.readSessions).toHaveBeenCalledTimes(2);
     });
 
-    it("does not start a second timer when told it is visible twice", async () => {
+    it("refreshes shortly after a session file changes", async () => {
+      const { controller, deps, watch } = createHarness();
+      controller.setSurfaceVisible("tab", true);
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      watch.fire?.();
+      await vi.advanceTimersByTimeAsync(250);
+
+      expect(deps.readSessions).toHaveBeenCalledTimes(2);
+    });
+
+    it("reads once for a burst of changes", async () => {
+      const { controller, deps, watch } = createHarness();
+      controller.setSurfaceVisible("tab", true);
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      watch.fire?.();
+      watch.fire?.();
+      watch.fire?.();
+      await vi.advanceTimersByTimeAsync(250);
+
+      expect(deps.readSessions).toHaveBeenCalledTimes(2);
+    });
+
+    it("reads at most once a second when the files keep changing", async () => {
+      const { controller, deps, watch } = createHarness();
+      controller.setSurfaceVisible("tab", true);
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      for (let tick = 0; tick < 30; tick += 1) {
+        watch.fire?.();
+        await vi.advanceTimersByTimeAsync(100);
+      }
+
+      // three seconds of continuous writes after the first read
+      expect(vi.mocked(deps.readSessions).mock.calls.length).toBeLessThanOrEqual(5);
+      expect(vi.mocked(deps.readSessions).mock.calls.length).toBeGreaterThanOrEqual(3);
+    });
+
+    it("does not lose a change that arrives while a refresh is still running", async () => {
+      const { controller, deps, posted, state, watch } = createHarness();
+      controller.setSurfaceVisible("tab", true);
+      await vi.advanceTimersByTimeAsync(2_000);
+      let releaseSlowRead: (() => void) | undefined;
+      vi.mocked(deps.readProcessTable).mockImplementationOnce(
+        () => new Promise((resolve) => (releaseSlowRead = () => resolve(state.table))),
+      );
+      void controller.refresh();
+      await vi.advanceTimersByTimeAsync(0);
+
+      state.sessions = [session({ status: "idle" })];
+      watch.fire?.();
+      await vi.advanceTimersByTimeAsync(250);
+      releaseSlowRead?.();
+      await vi.advanceTimersByTimeAsync(1_500);
+
+      expect(posted.at(-1)?.rows[0]).toMatchObject({ status: "idle" });
+    });
+
+    it("refreshes when a terminal opens or closes", async () => {
+      const { controller, deps } = createHarness();
+      controller.setSurfaceVisible("sidebar", true);
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      controller.onTerminalsChanged();
+      await vi.advanceTimersByTimeAsync(250);
+
+      expect(deps.readSessions).toHaveBeenCalledTimes(2);
+    });
+
+    it("watches once for two surfaces and keeps going until both are hidden", async () => {
+      const { controller, deps, watch } = createHarness();
+
+      controller.setSurfaceVisible("tab", true);
+      controller.setSurfaceVisible("sidebar", true);
+      controller.setSurfaceVisible("tab", true);
+      expect(watch.started).toBe(1);
+
+      controller.setSurfaceVisible("tab", false);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(watch.disposed).toBe(0);
+      expect(vi.mocked(deps.readSessions).mock.calls.length).toBeGreaterThanOrEqual(2);
+
+      controller.setSurfaceVisible("sidebar", false);
+      const readsWhenHidden = vi.mocked(deps.readSessions).mock.calls.length;
+      await vi.advanceTimersByTimeAsync(90_000);
+
+      expect(watch.disposed).toBe(1);
+      expect(deps.readSessions).toHaveBeenCalledTimes(readsWhenHidden);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("re-posts to a surface that becomes visible while another already is", async () => {
+      const { controller, posted } = createHarness();
+      controller.setSurfaceVisible("tab", true);
+      await vi.advanceTimersByTimeAsync(0);
+
+      controller.setSurfaceVisible("sidebar", true);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(posted).toHaveLength(2);
+    });
+
+    it("does nothing on a change or a terminal event while nothing is visible", async () => {
       const { controller, deps } = createHarness();
 
-      controller.setVisible(true);
-      controller.setVisible(true);
-      await vi.advanceTimersByTimeAsync(3_000);
+      controller.onTerminalsChanged();
+      await vi.advanceTimersByTimeAsync(5_000);
 
-      expect(vi.mocked(deps.readSessions).mock.calls.length).toBeLessThanOrEqual(3);
-      expect(vi.getTimerCount()).toBe(1);
+      expect(deps.readSessions).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
     });
 
-    it("stops on dispose", async () => {
-      const { controller } = createHarness();
-      controller.setVisible(true);
+    it("stops everything on dispose", async () => {
+      const { controller, watch } = createHarness();
+      controller.setSurfaceVisible("tab", true);
+      watch.fire?.();
 
       controller.dispose();
 
+      expect(watch.disposed).toBe(1);
       expect(vi.getTimerCount()).toBe(0);
     });
   });
@@ -217,6 +334,14 @@ describe("ReviewOverviewController", () => {
       await controller.handleMessage({ command: "ready" });
 
       expect(posted).toHaveLength(2);
+    });
+
+    it("opens the overview tab when the sidebar button asks for it", async () => {
+      const { controller, deps } = createHarness();
+
+      await controller.handleMessage({ command: "openOverview" });
+
+      expect(deps.openOverview).toHaveBeenCalledTimes(1);
     });
 
     it("focuses the terminal behind a token it issued", async () => {
