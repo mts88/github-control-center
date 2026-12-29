@@ -120,9 +120,19 @@ describe("watchSessions", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("is a no-op for a directory that does not exist", () => {
+  it("is a no-op for a directory that does not exist, and says it is not watching", () => {
     const watcher = watchSessions(join(dir, "missing"), vi.fn());
 
+    expect(watcher.isWatching()).toBe(false);
     expect(() => watcher.dispose()).not.toThrow();
+  });
+
+  it("says it is watching until it is disposed", () => {
+    const watcher = watchSessions(dir, vi.fn());
+
+    expect(watcher.isWatching()).toBe(true);
+    watcher.dispose();
+
+    expect(watcher.isWatching()).toBe(false);
   });
 });

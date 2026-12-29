@@ -23,14 +23,14 @@ interface IHarness {
   logged: string[];
   state: { terminals: IReviewTerminal[]; sessions: IClaudeSession[]; unreadable: string[]; table: Map<number, IProcessInfo> | undefined; alivePids: number[]; now: number };
   /** what the sessions watcher would call; undefined while nothing is watched */
-  watch: { fire: (() => void) | undefined; started: number; disposed: number };
+  watch: { fire: (() => void) | undefined; started: number; disposed: number; isWatching: boolean };
 }
 
 function createHarness(): IHarness {
   const state: IHarness["state"] = { terminals: [terminal({})], sessions: [session({})], unreadable: [], table: processTable([500, 100]), alivePids: [500], now: 1_000_000 };
   const posted: IHarness["posted"] = [];
   const logged: string[] = [];
-  const watch: IHarness["watch"] = { fire: undefined, started: 0, disposed: 0 };
+  const watch: IHarness["watch"] = { fire: undefined, started: 0, disposed: 0, isWatching: true };
   let tokenCount = 0;
   const deps: IReviewOverviewDeps = {
     platform: "darwin",
@@ -53,6 +53,7 @@ function createHarness(): IHarness {
           watch.disposed += 1;
           watch.fire = undefined;
         },
+        isWatching: () => watch.isWatching,
       };
     },
     openOverview: vi.fn(),
@@ -302,6 +303,22 @@ describe("ReviewOverviewController", () => {
       expect(watch.disposed).toBe(1);
       expect(deps.readSessions).toHaveBeenCalledTimes(readsWhenHidden);
       expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("tries to watch again on the safety refresh while the watcher could not start", async () => {
+      const { controller, watch } = createHarness();
+      // the sessions directory does not exist yet
+      watch.isWatching = false;
+
+      controller.setSurfaceVisible("sidebar", true);
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(watch).toMatchObject({ started: 2, disposed: 1 });
+
+      watch.isWatching = true;
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(watch).toMatchObject({ started: 2, disposed: 1 });
     });
 
     it("re-posts to a surface that becomes visible while another already is", async () => {
