@@ -329,6 +329,20 @@ describe("buildOverviewRows", () => {
     expect(row.status).toBe("busy");
   });
 
+  it("shows the session closest to the shell when a helper Claude runs under the review session", () => {
+    const [row] = buildOverviewRows({
+      terminals: [terminal({ shellPid: 100 })],
+      sessions: [reviewSession({ pid: 500, status: "idle", startedAt: 1 }), reviewSession({ pid: 501, status: "busy", startedAt: 2 })],
+      // 300 is a wrapper between the shell and the review session; 501 was started by the review session
+      processTable: processTable([300, 100], [500, 300], [501, 500]),
+      platform: "darwin",
+      isProcessAlive: alwaysAlive,
+      prs: noPrs,
+    });
+
+    expect(row.status).toBe("idle");
+  });
+
   it("orders terminals before other sessions, then by label, then by start time", () => {
     const rows = buildOverviewRows({
       terminals: [terminal({ key: "t2", repo: "acme/zeta", prNumber: 3, shellPid: 2 }), terminal({ key: "t1", repo: "acme/app", prNumber: 12, shellPid: 1 })],
