@@ -251,10 +251,12 @@ export function buildOverviewRows(input: IOverviewInput): IReviewOverviewRow[] {
     }
     // The session closest to the shell is the review itself: a Claude started below it (a hook or a plugin
     // running `claude -p` in the worktree) registers a session too. Sorted by start time, so at the same
-    // distance the newest wins.
+    // distance the newest wins — except without a process table, where every folder match has the same
+    // distance and the helper is the newer one: there the oldest stays.
     const closest = closestByTerminalKey.get(ownership.terminal.key);
-    const isCloserOrNewer = closest === undefined || ownership.depth <= closest.depth;
-    if (isCloserOrNewer) {
+    const isCloser = closest !== undefined && ownership.depth < closest.depth;
+    const isNewerAtSameDistance = closest !== undefined && ownership.depth === closest.depth && processTable !== undefined;
+    if (closest === undefined || isCloser || isNewerAtSameDistance) {
       closestByTerminalKey.set(ownership.terminal.key, { session, depth: ownership.depth });
     }
   }
