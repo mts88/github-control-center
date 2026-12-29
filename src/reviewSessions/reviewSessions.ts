@@ -111,13 +111,19 @@ export function isSameProcess(session: IClaudeSession, processTable: ProcessTabl
   return hasNoStartTime || collapseSpaces(running.startedAt) === collapseSpaces(session.procStart ?? "");
 }
 
-function findByAncestry(session: IReviewSession, terminals: readonly IReviewTerminal[], processTable: ProcessTable): IReviewTerminal | undefined {
+/** A session's terminal, and how many processes up from the session its shell is (0 when matched by folder). */
+interface ITerminalOwnership {
+  terminal: IReviewTerminal;
+  depth: number;
+}
+
+function findByAncestry(session: IReviewSession, terminals: readonly IReviewTerminal[], processTable: ProcessTable): ITerminalOwnership | undefined {
   let ancestorPid = processTable.get(session.pid)?.ppid;
   for (let depth = 0; depth < MAX_ANCESTOR_DEPTH && ancestorPid !== undefined; depth += 1) {
     const shellPid = ancestorPid;
-    const owner = terminals.find((terminal) => terminal.shellPid === shellPid);
-    if (owner) {
-      return owner;
+    const terminal = terminals.find((candidate) => candidate.shellPid === shellPid);
+    if (terminal) {
+      return { terminal, depth };
     }
     ancestorPid = processTable.get(shellPid)?.ppid;
   }
@@ -129,12 +135,21 @@ function toComparableFolder(folder: string, platform: string): string {
   return platform === WINDOWS_PLATFORM ? withoutTrailingSeparator.replace(/\\/g, "/").toLowerCase() : withoutTrailingSeparator;
 }
 
-function findByFolder(session: IReviewSession, terminals: readonly IReviewTerminal[], platform: string): IReviewTerminal | undefined {
+function findByFolder(session: IReviewSession, terminals: readonly IReviewTerminal[], platform: string): ITerminalOwnership | undefined {
   const clone = toComparableFolder(session.clonePath, platform);
   const candidates = terminals.filter(
     (terminal) => terminal.prNumber === session.prNumber && terminal.cwd !== undefined && toComparableFolder(terminal.cwd, platform) === clone,
   );
-  return candidates.length === 1 ? candidates[0] : undefined;
+  return candidates.length === 1 ? { terminal: candidates[0], depth: 0 } : undefined;
+}
+
+function findOwnership(
+  session: IReviewSession,
+  terminals: readonly IReviewTerminal[],
+  processTable: ProcessTable | undefined,
+  platform: string,
+): ITerminalOwnership | undefined {
+  return processTable ? findByAncestry(session, terminals, processTable) : findByFolder(session, terminals, platform);
 }
 
 /**
@@ -148,7 +163,7 @@ export function findOwningTerminal(
   processTable: ProcessTable | undefined,
   platform: string,
 ): IReviewTerminal | undefined {
-  return processTable ? findByAncestry(session, terminals, processTable) : findByFolder(session, terminals, platform);
+  return findOwnership(session, terminals, processTable, platform)?.terminal;
 }
 
 /** One line of the review overview. `key` stays inside the extension: the webview only ever sees a token minted for it. */
@@ -226,19 +241,25 @@ export function buildOverviewRows(input: IOverviewInput): IReviewOverviewRow[] {
   const liveSessions = input.sessions
     .filter((session) => isSameProcess(session, processTable, input.isProcessAlive))
     .sort((first, second) => (first.startedAt ?? 0) - (second.startedAt ?? 0));
-  const sessionByTerminalKey = new Map<string, IReviewSession>();
+  const closestByTerminalKey = new Map<string, { session: IReviewSession; depth: number }>();
   const sessionsElsewhere: IReviewSession[] = [];
   for (const session of liveSessions) {
-    const owner = findOwningTerminal(session, terminals, processTable, platform);
-    if (owner) {
-      // sorted by start time: the newest session of a terminal wins
-      sessionByTerminalKey.set(owner.key, session);
-    } else {
+    const ownership = findOwnership(session, terminals, processTable, platform);
+    if (ownership === undefined) {
       sessionsElsewhere.push(session);
+      continue;
+    }
+    // The session closest to the shell is the review itself: a Claude started below it (a hook or a plugin
+    // running `claude -p` in the worktree) registers a session too. Sorted by start time, so at the same
+    // distance the newest wins.
+    const closest = closestByTerminalKey.get(ownership.terminal.key);
+    const isCloserOrNewer = closest === undefined || ownership.depth <= closest.depth;
+    if (isCloserOrNewer) {
+      closestByTerminalKey.set(ownership.terminal.key, { session, depth: ownership.depth });
     }
   }
   const terminalRows = terminals
-    .map((terminal) => toTerminalRow(terminal, sessionByTerminalKey.get(terminal.key), input))
+    .map((terminal) => toTerminalRow(terminal, closestByTerminalKey.get(terminal.key)?.session, input))
     .sort((first, second) => first.label.localeCompare(second.label));
   const sessionRows = sessionsElsewhere.map(toSessionRow).sort((first, second) => first.label.localeCompare(second.label));
   return [...terminalRows, ...sessionRows];
