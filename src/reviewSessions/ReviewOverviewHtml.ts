@@ -24,6 +24,13 @@ const STYLE = `
   .idle .status { font-weight: 600; }
   .none .dot { height: 2px; border: 0; border-radius: 0; background: var(--vscode-descriptionForeground); }
   .none .label, .none .status { color: var(--vscode-descriptionForeground); font-weight: 400; }
+  body.sidebar { padding: 8px 12px 12px; }
+  #open { display: block; width: 100%; padding: 6px 8px; margin-bottom: 4px; font-size: 1em; background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+  #open:hover { background: var(--vscode-button-hoverBackground); }
+  .sidebar h2 { margin: 12px 0 4px; }
+  .sidebar .row { padding: 6px; }
+  .sidebar .status { min-width: 0; }
+  .sidebar .empty { margin-top: 10px; }
 `;
 
 // A dumb loop over the rows the extension posts. Text only ever enters the page through textContent, and the
@@ -31,6 +38,12 @@ const STYLE = `
 const SCRIPT = `
   const vscodeApi = acquireVsCodeApi();
   const root = document.getElementById("rows");
+  // the sidebar is the compact layout: no path line (it moves to the tooltip), and a button that opens the tab
+  const isSidebar = document.body.classList.contains("sidebar");
+  const openButton = document.getElementById("open");
+  if (openButton) {
+    openButton.addEventListener("click", () => vscodeApi.postMessage({ command: "openOverview" }));
+  }
   const GROUP_TITLES = { terminal: "In this window", session: "Elsewhere on this machine" };
   const STATUS_CLASSES = { busy: "busy", idle: "idle", "no session": "none" };
   const EMPTY_TEXT = "No Claude review is running. Start one with Review with Claude on a pull request.";
@@ -57,6 +70,9 @@ const SCRIPT = `
       node.append(element("div", "detail", row.detail));
     }
     if (row.worktreePath) {
+      node.title = row.worktreePath;
+    }
+    if (row.worktreePath && !isSidebar) {
       const path = element("div", "path");
       const copy = element("button", "copy", "Copy");
       copy.type = "button";
@@ -73,7 +89,7 @@ const SCRIPT = `
       node.classList.add("focusable");
       node.tabIndex = 0;
       node.setAttribute("role", "button");
-      node.title = "Show this terminal";
+      node.title = "Show this terminal" + (row.worktreePath ? " — " + row.worktreePath : "");
       node.addEventListener("click", () => send("focus", row.token));
       node.addEventListener("keydown", (event) => {
         if (event.key === "Enter" || event.key === " ") {
@@ -114,7 +130,8 @@ const SCRIPT = `
  * The static shell of the review overview. Set once per webview: rows arrive afterwards by message and are
  * patched in place, so a refresh never resets scroll or focus. Nothing but the nonce is interpolated.
  */
-export function renderReviewOverviewHtml(nonce: string): string {
+export function renderReviewOverviewHtml(nonce: string, layout: "tab" | "sidebar"): string {
+  const header = layout === "tab" ? "<h1>Claude Reviews</h1>" : '<button id="open" type="button">Open Claude Reviews</button>';
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -122,8 +139,8 @@ export function renderReviewOverviewHtml(nonce: string): string {
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'">
   <style nonce="${nonce}">${STYLE}</style>
 </head>
-<body>
-  <h1>Claude Reviews</h1>
+<body class="${layout}">
+  ${header}
   <div id="rows"></div>
   <script nonce="${nonce}">${SCRIPT}</script>
 </body>

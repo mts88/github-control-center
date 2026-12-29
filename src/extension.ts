@@ -44,6 +44,7 @@ import { PR_URI_SCHEME } from "./review/prUri";
 import { ReviewDecisionTracker } from "./poll/ReviewDecisionTracker";
 import { ReviewOverviewController } from "./reviewSessions/ReviewOverviewController";
 import { ReviewOverviewPanel } from "./reviewSessions/ReviewOverviewPanel";
+import { ReviewOverviewSidebar } from "./reviewSessions/ReviewOverviewSidebar";
 import type { IReviewTerminal } from "./reviewSessions/reviewSessions";
 import { readProcessTable, readSessions, watchSessions } from "./reviewSessions/reviewSessionsFs";
 import type { IPrFile, IPrFilePatch, IPullRequest } from "./core/types";
@@ -577,6 +578,7 @@ export function activate(context: vscode.ExtensionContext): void {
   // Claude Code's own session registry; the layout is internal to it, so every read is defensive
   const claudeSessionsDir = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "sessions");
   const reviewOverviewPanel = new ReviewOverviewPanel();
+  const reviewOverviewSidebar = new ReviewOverviewSidebar();
   const reviewOverview = new ReviewOverviewController({
     platform: process.platform,
     listTerminals: async () => {
@@ -588,7 +590,10 @@ export function activate(context: vscode.ExtensionContext): void {
     openOverview: () => reviewOverviewPanel.show(),
     readProcessTable: () => readProcessTable(process.platform),
     prs: () => lastRawPrs,
-    postRows: (rows, notice) => reviewOverviewPanel.postRows(rows, notice),
+    postRows: (rows, notice) => {
+      reviewOverviewPanel.postRows(rows, notice);
+      reviewOverviewSidebar.postRows(rows, notice);
+    },
     focusTerminal: (key) => {
       // resolved among the terminals open right now: a closed one is simply not there
       const terminal = vscode.window.terminals.find((candidate) => terminalKeys.get(candidate) === key);
@@ -600,14 +605,12 @@ export function activate(context: vscode.ExtensionContext): void {
     log: (message) => output.appendLine(`[${new Date().toISOString()}] ${message}`),
     newToken: () => crypto.randomUUID(),
   });
-  // the sidebar entry point: an always-empty view whose welcome content (package.json) is the "Open Claude Reviews"
-  // button. Its header shows how many review shells are open — terminal events only, nothing is read from disk
-  const reviewsView = vscode.window.createTreeView<never>("githubControlCenter.reviews", {
-    treeDataProvider: { getChildren: () => [], getTreeItem: (item) => item },
-  });
+  reviewOverviewSidebar.onMessage((message) => void reviewOverview.handleMessage(message));
+  reviewOverviewSidebar.onVisibilityChange((isVisible) => reviewOverview.setSurfaceVisible("sidebar", isVisible));
 
   function handleTerminalsChanged(): void {
-    reviewsView.description = describeReviewShells(vscode.window.terminals.map((terminal) => terminal.name));
+    // the view header says how many review shells are open even while the view is collapsed: terminal names only
+    reviewOverviewSidebar.setDescription(describeReviewShells(vscode.window.terminals.map((terminal) => terminal.name)));
     reviewOverview.onTerminalsChanged();
   }
   handleTerminalsChanged();
@@ -780,7 +783,7 @@ export function activate(context: vscode.ExtensionContext): void {
     { dispose: () => clearTimeout(pollTimer) },
     { dispose: () => detailsSession.dispose() },
     { dispose: () => reviewOverview.dispose() },
-    reviewsView,
+    vscode.window.registerWebviewViewProvider("githubControlCenter.reviews", reviewOverviewSidebar),
     vscode.window.onDidOpenTerminal(handleTerminalsChanged),
     vscode.window.onDidCloseTerminal(handleTerminalsChanged),
     { dispose: () => reviewOverviewPanel.dispose() },

@@ -35,7 +35,7 @@ export class ReviewOverviewPanel {
     });
     panel.onDidChangeViewState(() => this.visibilityHandler?.(panel.visible));
     panel.webview.onDidReceiveMessage((message: unknown) => this.messageHandler?.(message));
-    panel.webview.html = renderReviewOverviewHtml(crypto.randomUUID());
+    panel.webview.html = renderReviewOverviewHtml(crypto.randomUUID(), "tab");
     this.visibilityHandler?.(panel.visible);
   }
 

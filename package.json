@@ -68,16 +68,13 @@
         },
         {
           "id": "githubControlCenter.reviews",
+          "type": "webview",
           "name": "Claude Reviews",
           "icon": "$(checklist)"
         }
       ]
     },
     "viewsWelcome": [
-      {
-        "view": "githubControlCenter.reviews",
-        "contents": "See every Claude review shell of this window and whether its session is busy or idle.\n[Open Claude Reviews](command:githubControlCenter.openReviewOverview)"
-      },
       {
         "view": "githubControlCenter.toReview",
         "contents": "Sign in to GitHub to see pull requests waiting for your review.\n[Sign in to GitHub](command:githubControlCenter.signIn)",

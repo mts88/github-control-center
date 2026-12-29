@@ -108,12 +108,12 @@ Claude Code fetches the PR head into a worktree under `<clone>/.claude/worktrees
 
 ### Claude Reviews overview
 
-With several reviews running it is hard to tell which terminal belongs to which pull request. The **Open Claude Reviews** button — in the **Claude Reviews** view at the bottom of the sidebar, whose header also says how many review shells are open; also the checklist icon in the title bar of the other views and **GitHub Control Center: Open Claude Reviews** in the command palette — opens a tab that lists them:
+With several reviews running it is hard to tell which terminal belongs to which pull request. The **Claude Reviews** view at the bottom of the sidebar shows them at a glance — one compact row per review shell with its state, click to jump to the terminal; its header says how many shells are open. The **Open Claude Reviews** button on top of it (also the checklist icon in the title bar of the other views, and **GitHub Control Center: Open Claude Reviews** in the command palette) opens a tab with the full list:
 
 - **In this window**: every review terminal opened by **Review with Claude**, with the pull request, the state of its session — `busy` (Claude is working), `idle` (it finished its turn: your move) or `no session` (the shell is open but Claude is not running in it) — how long it has been in that state, and the worktree path with a **Copy** button. Click a row to bring that terminal to the front.
 - **Elsewhere on this machine**: review sessions running in another VSCode window or an external terminal. They are listed with their state and path but cannot be focused from here, and are labelled with the clone's folder name rather than a pull request title.
 
-The list refreshes every 3 seconds while the tab is visible. Things to know:
+Both update as soon as Claude Code records a change of state (it is notified by the file system, not polling), with a slow safety refresh every 30 seconds — and only while the view or the tab is visible. Things to know:
 
 - The session state is read from Claude Code's own local session files (`~/.claude/sessions`), an internal format that may change with a Claude Code update — if it does, the tab still lists your review terminals, without their state. Nothing is sent anywhere and no conversation content is read.
 - `busy` is what Claude Code reports; whether a session waiting on a permission prompt shows as `busy` has not been verified.
