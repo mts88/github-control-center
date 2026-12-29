@@ -5,7 +5,20 @@ import type { LocalCloneResult } from "./localClone";
 
 const REVIEWER_NOTE =
   "You are reviewing pull request #12 as a reviewer, not as its author. Report findings only: do not modify, commit or push code.";
+const VERIFICATION_NOTE =
+  "Treat the review findings as candidates. Unless the review already verified them, have one fresh read-only subagent, given each claim and its location but not your reasoning, try to refute them against the actual code. Then list every finding, refuted ones included, with a verdict - confirmed, downgraded or refuted - and the file and line behind it.";
+const COMMENT_DRAFT_NOTE =
+  "For each confirmed or downgraded finding also draft a pull request comment in the language of the pull request: friendly, constructive and brief. Never post to GitHub: drafts stay in this session.";
+const SHELL_UNSAFE_PATTERN = /["$`\\!%\n]/;
+// a macOS terminal still in canonical mode (shell not ready yet) drops a typed line of 1024 bytes or more
+const CANONICAL_MODE_LINE_LIMIT = 1024;
+const LONG_COMMAND_PATH = `/opt/my tools/${"a".repeat(186)}`;
+const HIGH_PR_NUMBER = 99999;
 const MISSING_CLI_MESSAGE = "Claude Code CLI not found. Check the githubControlCenter.ai.claude.command setting.";
+
+function expectedLine(binary: string, notes: string = VERIFICATION_NOTE): string {
+  return `${binary} --worktree "#12" --append-system-prompt "${notes}" "/code-review 12"`;
+}
 
 function buildPr(overrides: Partial<IPullRequest> = {}): IPullRequest {
   return {
@@ -52,31 +65,46 @@ function buildDeps(options: IBuildDepsOptions = {}) {
 }
 
 describe("buildReviewCommandLine", () => {
-  it("builds the worktree and review command for the author's own PR", () => {
-    expect(buildReviewCommandLine("claude", 12, false)).toBe('claude --worktree "#12" "/code-review 12"');
+  it("builds the worktree and review command with the verification note for the author's own PR", () => {
+    expect(buildReviewCommandLine("claude", 12, false)).toBe(expectedLine("claude"));
   });
 
-  it("adds the reviewer note when reviewing someone else's PR", () => {
+  it("sends the reviewer, verification and comment draft notes in that order when reviewing someone else's PR", () => {
     expect(buildReviewCommandLine("claude", 12, true)).toBe(
-      `claude --worktree "#12" --append-system-prompt "${REVIEWER_NOTE}" "/code-review 12"`,
+      expectedLine("claude", `${REVIEWER_NOTE} ${VERIFICATION_NOTE} ${COMMENT_DRAFT_NOTE}`),
     );
   });
 
+  it.each([true, false])("keeps the appended system prompt safe to type inside double quotes (asReviewer: %s)", (asReviewer) => {
+    const line = buildReviewCommandLine("claude", 12, asReviewer);
+    const appendedPrompt = line.slice(line.indexOf('--append-system-prompt "') + '--append-system-prompt "'.length, line.lastIndexOf('" "/code-review'));
+
+    expect(appendedPrompt).toContain(VERIFICATION_NOTE);
+    expect(appendedPrompt).not.toMatch(SHELL_UNSAFE_PATTERN);
+  });
+
+  it("stays under the canonical-mode line limit with a 200-character command path and a five-digit PR number", () => {
+    const line = buildReviewCommandLine(LONG_COMMAND_PATH, HIGH_PR_NUMBER, true);
+
+    expect(LONG_COMMAND_PATH).toHaveLength(200);
+    expect(Buffer.byteLength(line)).toBeLessThan(CANONICAL_MODE_LINE_LIMIT);
+  });
+
   it("quotes a command path containing spaces", () => {
-    expect(buildReviewCommandLine("/opt/my tools/claude", 12, false)).toBe('"/opt/my tools/claude" --worktree "#12" "/code-review 12"');
+    expect(buildReviewCommandLine("/opt/my tools/claude", 12, false)).toBe(expectedLine('"/opt/my tools/claude"'));
   });
 
   it.each(["/Users/o'brien/bin/claude", "/opt/tools(x86)/claude", "/opt/a&b/claude", "/opt/a;b/claude"])(
     "quotes a command path holding the shell metacharacter in %s",
     (command) => {
-      expect(buildReviewCommandLine(command, 12, false)).toBe(`"${command}" --worktree "#12" "/code-review 12"`);
+      expect(buildReviewCommandLine(command, 12, false)).toBe(expectedLine(`"${command}"`));
     },
   );
 
   it.each(["C:\\Users\\me\\AppData\\Roaming\\npm\\claude.cmd", "~/.local/bin/claude", "/opt/claude-2.1/bin/claude", "claude"])(
     "leaves the plain command path %s unquoted (a quoted command breaks PowerShell)",
     (command) => {
-      expect(buildReviewCommandLine(command, 12, false)).toBe(`${command} --worktree "#12" "/code-review 12"`);
+      expect(buildReviewCommandLine(command, 12, false)).toBe(expectedLine(command));
     },
   );
 });
@@ -93,7 +121,7 @@ describe("startClaudeReview", () => {
     expect(deps.notifyError).not.toHaveBeenCalled();
   });
 
-  it("omits the reviewer note on the viewer's own PR", async () => {
+  it("sends only the verification note on the viewer's own PR", async () => {
     const deps = buildDeps();
 
     await startClaudeReview(buildPr({ viewerDidAuthor: true }), deps);
