@@ -84,6 +84,7 @@ export class ReviewOverviewController {
   private isRefreshing = false;
   private lastPosted: string | undefined;
   private lastProblem = "";
+  private lastUnreadable: ReadonlySet<string> = new Set();
   private tokenByKey = new Map<string, string>();
   private rowByToken = new Map<string, IReviewOverviewRow>();
 
@@ -169,6 +170,7 @@ export class ReviewOverviewController {
     this.changeTimer = undefined;
     this.watcher?.dispose();
     this.watcher = undefined;
+    this.lastUnreadable = new Set();
   }
 
   private runSafetyRefresh(): void {
@@ -225,8 +227,22 @@ export class ReviewOverviewController {
     const sessions = read.sessions.map(toReviewSession).filter((session): session is IReviewSession => session !== undefined);
     const rows = buildOverviewRows({ terminals, sessions, processTable, platform: deps.platform, isProcessAlive: deps.isProcessAlive, prs: deps.prs() });
     this.reportProblem(this.describeProblem(read, processTable));
+    this.rereadAfterNewlyUnreadable(read.unreadable);
     const hasNoReadableSession = read.sessions.length === 0 && read.unreadable.length > 0;
     this.post(rows, hasNoReadableSession ? UNREADABLE_NOTICE : undefined);
+  }
+
+  /**
+   * A file caught half-written is read again without waiting for another change event. Only a file that was
+   * readable (or absent) on the previous read asks for it: one that stays unreadable — another shape, another
+   * machine — costs a single extra read, not one a second.
+   */
+  private rereadAfterNewlyUnreadable(unreadable: readonly string[]): void {
+    const hasNewlyUnreadable = unreadable.some((name) => !this.lastUnreadable.has(name));
+    this.lastUnreadable = new Set(unreadable);
+    if (hasNewlyUnreadable) {
+      this.scheduleChangeRefresh();
+    }
   }
 
   private describeProblem(read: ISessionsRead, processTable: ProcessTable | undefined): string {
