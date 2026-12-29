@@ -1,8 +1,8 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { parseProcessTable, readProcessTable, readSessions } from "./reviewSessionsFs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parseProcessTable, readProcessTable, readSessions, watchSessions } from "./reviewSessionsFs";
 
 describe("readSessions", () => {
   let dir: string;
@@ -72,5 +72,44 @@ describe("readProcessTable", () => {
     const table = await readProcessTable(process.platform);
 
     expect(table?.get(process.pid)?.ppid).toBe(expectedParent);
+  });
+});
+
+describe("watchSessions", () => {
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "ghcc-watch-"));
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("reports a session file being written", async () => {
+    const onChange = vi.fn();
+    const watcher = watchSessions(dir, onChange);
+
+    await writeFile(join(dir, "100.json"), "{}");
+
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalled(), { timeout: 5000 });
+    watcher.dispose();
+  });
+
+  it("stays silent after it is disposed", async () => {
+    const onChange = vi.fn();
+    const watcher = watchSessions(dir, onChange);
+    watcher.dispose();
+
+    await writeFile(join(dir, "100.json"), "{}");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("is a no-op for a directory that does not exist", () => {
+    const watcher = watchSessions(join(dir, "missing"), vi.fn());
+
+    expect(() => watcher.dispose()).not.toThrow();
   });
 });
