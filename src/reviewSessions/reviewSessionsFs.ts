@@ -72,6 +72,17 @@ export function readProcessTable(platform: string): Promise<ProcessTable | undef
   });
 }
 
+/** True when `pid` names a running process. Signal 0 sends nothing: it only checks that the pid can be signalled. */
+export function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // EPERM: the process exists and belongs to another user
+    return error instanceof Error && "code" in error && error.code === "EPERM";
+  }
+}
+
 /**
  * Calls `onChange` whenever something in `dir` is created, written or removed — Claude Code rewrites a session
  * file when its status changes, so this is how the overview learns of it without polling. Best effort: a missing

@@ -96,12 +96,12 @@ function collapseSpaces(text: string): string {
 
 /**
  * True when the session's pid is still the process that wrote the file: a stale file left by a crash must not
- * borrow the identity of whatever reused its pid. An unreadable process table (`undefined`) proves nothing, so
- * the session is kept.
+ * borrow the identity of whatever reused its pid. Without a process table (`undefined`: Windows, a ps that
+ * failed) only `isProcessAlive` is left: it drops the file of a dead process, not one whose pid was reused.
  */
-export function isSameProcess(session: IClaudeSession, processTable: ProcessTable | undefined): boolean {
+export function isSameProcess(session: IClaudeSession, processTable: ProcessTable | undefined, isProcessAlive: (pid: number) => boolean): boolean {
   if (processTable === undefined) {
-    return true;
+    return isProcessAlive(session.pid);
   }
   const running = processTable.get(session.pid);
   if (running === undefined) {
@@ -170,6 +170,8 @@ export interface IOverviewInput {
   sessions: readonly IReviewSession[];
   processTable: ProcessTable | undefined;
   platform: string;
+  /** whether a pid names a running process; only asked when there is no process table */
+  isProcessAlive(pid: number): boolean;
   /** the last poll snapshot, only read for titles */
   prs: ReadonlyArray<{ repo: string; number: number; title: string }>;
 }
@@ -222,7 +224,7 @@ function toSessionRow(session: IReviewSession): IReviewOverviewRow {
 export function buildOverviewRows(input: IOverviewInput): IReviewOverviewRow[] {
   const { terminals, processTable, platform } = input;
   const liveSessions = input.sessions
-    .filter((session) => isSameProcess(session, processTable))
+    .filter((session) => isSameProcess(session, processTable, input.isProcessAlive))
     .sort((first, second) => (first.startedAt ?? 0) - (second.startedAt ?? 0));
   const sessionByTerminalKey = new Map<string, IReviewSession>();
   const sessionsElsewhere: IReviewSession[] = [];

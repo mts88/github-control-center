@@ -46,7 +46,7 @@ import { ReviewOverviewController } from "./reviewSessions/ReviewOverviewControl
 import { ReviewOverviewPanel } from "./reviewSessions/ReviewOverviewPanel";
 import { ReviewOverviewSidebar } from "./reviewSessions/ReviewOverviewSidebar";
 import type { IReviewTerminal } from "./reviewSessions/reviewSessions";
-import { readProcessTable, readSessions, watchSessions } from "./reviewSessions/reviewSessionsFs";
+import { isProcessAlive, readProcessTable, readSessions, watchSessions } from "./reviewSessions/reviewSessionsFs";
 import type { IPrFile, IPrFilePatch, IPullRequest } from "./core/types";
 
 const BRIEF_CACHE_STATE_KEY = "githubControlCenter.briefCache";
@@ -589,6 +589,7 @@ export function activate(context: vscode.ExtensionContext): void {
     watchSessions: (onChange) => watchSessions(claudeSessionsDir, onChange),
     openOverview: () => reviewOverviewPanel.show(),
     readProcessTable: () => readProcessTable(process.platform),
+    isProcessAlive,
     prs: () => lastRawPrs,
     postRows: (rows, notice) => {
       reviewOverviewPanel.postRows(rows, notice);

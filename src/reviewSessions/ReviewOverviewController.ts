@@ -23,6 +23,8 @@ export interface IReviewOverviewDeps {
   readSessions(): Promise<ISessionsRead>;
   /** undefined = could not be read */
   readProcessTable(): Promise<ProcessTable | undefined>;
+  /** whether a pid names a running process; the only liveness check left without a process table */
+  isProcessAlive(pid: number): boolean;
   prs(): ReadonlyArray<{ repo: string; number: number; title: string }>;
   postRows(rows: IOverviewViewRow[], notice: string | undefined): void;
   /** false when the terminal is no longer open */
@@ -207,7 +209,7 @@ export class ReviewOverviewController {
     const { deps } = this;
     const [terminals, read, processTable] = await Promise.all([deps.listTerminals(), deps.readSessions(), deps.readProcessTable()]);
     const sessions = read.sessions.map(toReviewSession).filter((session): session is IReviewSession => session !== undefined);
-    const rows = buildOverviewRows({ terminals, sessions, processTable, platform: deps.platform, prs: deps.prs() });
+    const rows = buildOverviewRows({ terminals, sessions, processTable, platform: deps.platform, isProcessAlive: deps.isProcessAlive, prs: deps.prs() });
     this.reportProblem(this.describeProblem(read, processTable));
     const hasNoReadableSession = read.sessions.length === 0 && read.unreadable.length > 0;
     this.post(rows, hasNoReadableSession ? UNREADABLE_NOTICE : undefined);
