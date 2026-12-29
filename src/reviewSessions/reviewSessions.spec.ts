@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findOwningTerminal, isSameProcess, parseSession, toReviewSession } from "./reviewSessions";
+import { buildOverviewRows, findOwningTerminal, formatAge, isSameProcess, parseSession, toReviewSession } from "./reviewSessions";
 import type { IClaudeSession, IProcessInfo, IReviewSession, IReviewTerminal } from "./reviewSessions";
 
 const VALID_FILE = {
@@ -208,5 +208,133 @@ describe("findOwningTerminal", () => {
       expect(findOwningTerminal(windowsSession, terminals, undefined, "win32")?.key).toBe("t1");
       expect(findOwningTerminal(windowsSession, terminals, undefined, "linux")).toBeUndefined();
     });
+  });
+});
+
+describe("buildOverviewRows", () => {
+  const noPrs: Array<{ repo: string; number: number; title: string }> = [];
+
+  it("shows a review terminal with the status of the session running in it", () => {
+    const rows = buildOverviewRows({
+      terminals: [terminal({ key: "t1", shellPid: 100 })],
+      sessions: [reviewSession({ pid: 500, status: "idle", statusUpdatedAt: 1000 })],
+      processTable: processTable([500, 100]),
+      platform: "darwin",
+      prs: [{ repo: "Acme/App", number: 12, title: "Fix the thing" }],
+    });
+
+    expect(rows).toEqual([
+      {
+        key: "t1",
+        group: "terminal",
+        label: "acme/app #12",
+        detail: "Fix the thing",
+        status: "idle",
+        statusSince: 1000,
+        worktreePath: "/home/dev/acme/.claude/worktrees/pr-12",
+        isFocusable: true,
+      },
+    ]);
+  });
+
+  it("keeps a review terminal with no session, pointing at the worktree Claude would use", () => {
+    const [row] = buildOverviewRows({ terminals: [terminal({})], sessions: [], processTable: processTable(), platform: "darwin", prs: noPrs });
+
+    expect(row).toMatchObject({
+      group: "terminal",
+      status: "no session",
+      statusSince: undefined,
+      detail: undefined,
+      worktreePath: "/home/dev/acme/.claude/worktrees/pr-12",
+      isFocusable: true,
+    });
+  });
+
+  it("builds the worktree path of a session-less terminal with the platform's separator", () => {
+    const [row] = buildOverviewRows({ terminals: [terminal({ cwd: "C:\\dev\\acme" })], sessions: [], processTable: undefined, platform: "win32", prs: noPrs });
+
+    expect(row.worktreePath).toBe("C:\\dev\\acme\\.claude\\worktrees\\pr-12");
+  });
+
+  it("has no path for a session-less terminal whose folder is unknown", () => {
+    const [row] = buildOverviewRows({ terminals: [terminal({ cwd: undefined })], sessions: [], processTable: undefined, platform: "darwin", prs: noPrs });
+
+    expect(row.worktreePath).toBeUndefined();
+  });
+
+  it("lists a session with no terminal here in its own group, never focusable and never with a PR title", () => {
+    const rows = buildOverviewRows({
+      terminals: [],
+      sessions: [reviewSession({ pid: 500, clonePath: "/home/dev/app", worktreePath: "/home/dev/app/.claude/worktrees/pr-12" })],
+      processTable: processTable([500, 900]),
+      platform: "darwin",
+      prs: [{ repo: "acme/app", number: 12, title: "Fix the thing" }],
+    });
+
+    expect(rows).toEqual([
+      {
+        key: "session:500",
+        group: "session",
+        label: "app pr-12",
+        detail: "not launched from this window",
+        status: "busy",
+        statusSince: undefined,
+        worktreePath: "/home/dev/app/.claude/worktrees/pr-12",
+        isFocusable: false,
+      },
+    ]);
+  });
+
+  it("drops a session whose pid no longer is the process that wrote the file", () => {
+    const rows = buildOverviewRows({ terminals: [], sessions: [reviewSession({ pid: 500 })], processTable: processTable([501, 1]), platform: "darwin", prs: noPrs });
+
+    expect(rows).toEqual([]);
+  });
+
+  it("shows the newest session when two run under the same terminal", () => {
+    const [row] = buildOverviewRows({
+      terminals: [terminal({ shellPid: 100 })],
+      sessions: [reviewSession({ pid: 500, status: "idle", startedAt: 1 }), reviewSession({ pid: 501, status: "busy", startedAt: 2 })],
+      processTable: processTable([500, 100], [501, 100]),
+      platform: "darwin",
+      prs: noPrs,
+    });
+
+    expect(row.status).toBe("busy");
+  });
+
+  it("orders terminals before other sessions, then by label, then by start time", () => {
+    const rows = buildOverviewRows({
+      terminals: [terminal({ key: "t2", repo: "acme/zeta", prNumber: 3, shellPid: 2 }), terminal({ key: "t1", repo: "acme/app", prNumber: 12, shellPid: 1 })],
+      sessions: [
+        reviewSession({ pid: 700, clonePath: "/x/beta", startedAt: 2 }),
+        reviewSession({ pid: 600, clonePath: "/x/beta", startedAt: 1 }),
+        reviewSession({ pid: 800, clonePath: "/x/alpha" }),
+      ],
+      processTable: processTable([600, 9], [700, 9], [800, 9]),
+      platform: "darwin",
+      prs: noPrs,
+    });
+
+    expect(rows.map((row) => row.key)).toEqual(["t1", "t2", "session:800", "session:600", "session:700"]);
+  });
+});
+
+describe("formatAge", () => {
+  const now = 10_000_000_000;
+
+  it("has no text without a timestamp", () => {
+    expect(formatAge(undefined, now)).toBe("");
+  });
+
+  it("rounds down to minutes, hours and days", () => {
+    expect(formatAge(now - 20_000, now)).toBe("<1m");
+    expect(formatAge(now - 12 * 60_000 - 59_000, now)).toBe("12m");
+    expect(formatAge(now - 60 * 60_000, now)).toBe("1h");
+    expect(formatAge(now - 47 * 60 * 60_000, now)).toBe("1d");
+  });
+
+  it("does not go negative when the clock of the writer is ahead", () => {
+    expect(formatAge(now + 5_000, now)).toBe("<1m");
   });
 });
