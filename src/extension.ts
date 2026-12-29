@@ -45,7 +45,7 @@ import { ReviewDecisionTracker } from "./poll/ReviewDecisionTracker";
 import { ReviewOverviewController } from "./reviewSessions/ReviewOverviewController";
 import { ReviewOverviewPanel } from "./reviewSessions/ReviewOverviewPanel";
 import type { IReviewTerminal } from "./reviewSessions/reviewSessions";
-import { readProcessTable, readSessions } from "./reviewSessions/reviewSessionsFs";
+import { readProcessTable, readSessions, watchSessions } from "./reviewSessions/reviewSessionsFs";
 import type { IPrFile, IPrFilePatch, IPullRequest } from "./core/types";
 
 const BRIEF_CACHE_STATE_KEY = "githubControlCenter.briefCache";
@@ -574,6 +574,8 @@ export function activate(context: vscode.ExtensionContext): void {
     return { key: terminalKey(terminal), ...review, shellPid: await terminalShellPid(terminal), cwd: cwdPath };
   }
 
+  // Claude Code's own session registry; the layout is internal to it, so every read is defensive
+  const claudeSessionsDir = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "sessions");
   const reviewOverviewPanel = new ReviewOverviewPanel();
   const reviewOverview = new ReviewOverviewController({
     platform: process.platform,
@@ -581,8 +583,9 @@ export function activate(context: vscode.ExtensionContext): void {
       const reviewTerminals = await Promise.all(vscode.window.terminals.map(toReviewTerminal));
       return reviewTerminals.filter((terminal): terminal is IReviewTerminal => terminal !== undefined);
     },
-    // Claude Code's own session registry; the layout is internal to it, so every read is defensive
-    readSessions: () => readSessions(join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "sessions"), process.platform),
+    readSessions: () => readSessions(claudeSessionsDir, process.platform),
+    watchSessions: (onChange) => watchSessions(claudeSessionsDir, onChange),
+    openOverview: () => reviewOverviewPanel.show(),
     readProcessTable: () => readProcessTable(process.platform),
     prs: () => lastRawPrs,
     postRows: (rows, notice) => reviewOverviewPanel.postRows(rows, notice),
@@ -603,13 +606,14 @@ export function activate(context: vscode.ExtensionContext): void {
     treeDataProvider: { getChildren: () => [], getTreeItem: (item) => item },
   });
 
-  function updateReviewsViewDescription(): void {
+  function handleTerminalsChanged(): void {
     reviewsView.description = describeReviewShells(vscode.window.terminals.map((terminal) => terminal.name));
+    reviewOverview.onTerminalsChanged();
   }
-  updateReviewsViewDescription();
+  handleTerminalsChanged();
 
   reviewOverviewPanel.onMessage((message) => void reviewOverview.handleMessage(message));
-  reviewOverviewPanel.onVisibilityChange((isVisible) => reviewOverview.setVisible(isVisible));
+  reviewOverviewPanel.onVisibilityChange((isVisible) => reviewOverview.setSurfaceVisible("tab", isVisible));
 
   const detailsSession = new DetailsSession({
     panel: detailsPanel,
@@ -777,8 +781,8 @@ export function activate(context: vscode.ExtensionContext): void {
     { dispose: () => detailsSession.dispose() },
     { dispose: () => reviewOverview.dispose() },
     reviewsView,
-    vscode.window.onDidOpenTerminal(updateReviewsViewDescription),
-    vscode.window.onDidCloseTerminal(updateReviewsViewDescription),
+    vscode.window.onDidOpenTerminal(handleTerminalsChanged),
+    vscode.window.onDidCloseTerminal(handleTerminalsChanged),
     { dispose: () => reviewOverviewPanel.dispose() },
     vscode.commands.registerCommand("githubControlCenter.openReviewOverview", () => reviewOverviewPanel.show()),
     vscode.window.onDidChangeWindowState((windowState) => {

@@ -31,11 +31,24 @@ export interface IReviewOverviewDeps {
   now(): number;
   log(message: string): void;
   newToken(): string;
+  /** calls `onChange` when a session file is created, written or removed; best effort (may never fire) */
+  watchSessions(onChange: () => void): { dispose(): void };
+  /** opens the overview tab (the sidebar's button) */
+  openOverview(): void;
 }
 
-type OverviewMessage = { command: "ready" } | { command: "focus" | "copyPath"; token: string };
+/** Where the rows are shown: the editor tab and the sidebar view share one controller and one row list. */
+export type OverviewSurface = "tab" | "sidebar";
 
-const REFRESH_INTERVAL_MS = 3000;
+type OverviewMessage = { command: "ready" } | { command: "openOverview" } | { command: "focus" | "copyPath"; token: string };
+
+// Claude Code rewrites a session file when its status changes, so the watcher carries the updates. The interval
+// only covers what the watcher cannot see: a session killed without a write, a file system with no change
+// events, and the age text moving on.
+const SAFETY_REFRESH_INTERVAL_MS = 30_000;
+// a burst of writes is read once, and files that keep changing are read at most once a second
+const CHANGE_DEBOUNCE_MS = 250;
+const MIN_CHANGE_INTERVAL_MS = 1000;
 const WINDOWS_PLATFORM = "win32";
 const UNREADABLE_NOTICE = "Claude Code session files could not be read: session states are unavailable.";
 
@@ -49,7 +62,7 @@ function parseMessage(raw: unknown): OverviewMessage | undefined {
     return undefined;
   }
   const { command, token } = raw;
-  if (command === "ready") {
+  if (command === "ready" || command === "openOverview") {
     return { command };
   }
   const isRowCommand = command === "focus" || command === "copyPath";
@@ -61,7 +74,11 @@ function parseMessage(raw: unknown): OverviewMessage | undefined {
  * terminals, clipboard and the webview are injected, so the whole behaviour is unit-testable.
  */
 export class ReviewOverviewController {
-  private timer: ReturnType<typeof setInterval> | undefined;
+  private readonly visibleSurfaces = new Set<OverviewSurface>();
+  private safetyTimer: ReturnType<typeof setInterval> | undefined;
+  private changeTimer: ReturnType<typeof setTimeout> | undefined;
+  private watcher: { dispose(): void } | undefined;
+  private lastChangeRefreshAt = 0;
   private isRefreshing = false;
   private lastPosted: string | undefined;
   private lastProblem = "";
@@ -70,16 +87,31 @@ export class ReviewOverviewController {
 
   constructor(private readonly deps: IReviewOverviewDeps) {}
 
-  /** The refresh loop runs only while the page is on screen. */
-  setVisible(isVisible: boolean): void {
+  /** Nothing is read or watched unless at least one surface is on screen. */
+  setSurfaceVisible(surface: OverviewSurface, isVisible: boolean): void {
     if (!isVisible) {
-      this.stop();
+      this.visibleSurfaces.delete(surface);
+      if (this.visibleSurfaces.size === 0) {
+        this.stop();
+      }
       return;
     }
-    if (this.timer === undefined) {
-      this.timer = setInterval(() => void this.refresh(), REFRESH_INTERVAL_MS);
-      void this.refresh();
+    if (this.visibleSurfaces.has(surface)) {
+      return;
     }
+    this.visibleSurfaces.add(surface);
+    // the surface that just appeared is empty: whatever was posted before never reached it
+    this.lastPosted = undefined;
+    if (this.safetyTimer === undefined) {
+      this.safetyTimer = setInterval(() => void this.refresh(), SAFETY_REFRESH_INTERVAL_MS);
+      this.watcher = this.deps.watchSessions(() => this.scheduleChangeRefresh());
+    }
+    void this.refresh();
+  }
+
+  /** A terminal opened or closed: VSCode says so, no need to wait for the safety refresh. */
+  onTerminalsChanged(): void {
+    this.scheduleChangeRefresh();
   }
 
   dispose(): void {
@@ -106,6 +138,10 @@ export class ReviewOverviewController {
     if (message === undefined) {
       return;
     }
+    if (message.command === "openOverview") {
+      this.deps.openOverview();
+      return;
+    }
     if (message.command === "ready") {
       // a webview that was hidden or recreated starts empty: whatever was posted before is gone
       this.lastPosted = undefined;
@@ -124,8 +160,33 @@ export class ReviewOverviewController {
   }
 
   private stop(): void {
-    clearInterval(this.timer);
-    this.timer = undefined;
+    this.visibleSurfaces.clear();
+    clearInterval(this.safetyTimer);
+    this.safetyTimer = undefined;
+    clearTimeout(this.changeTimer);
+    this.changeTimer = undefined;
+    this.watcher?.dispose();
+    this.watcher = undefined;
+  }
+
+  private scheduleChangeRefresh(): void {
+    const isIdle = this.visibleSurfaces.size === 0;
+    if (isIdle || this.changeTimer !== undefined) {
+      return;
+    }
+    const untilNextAllowed = MIN_CHANGE_INTERVAL_MS - (Date.now() - this.lastChangeRefreshAt);
+    this.changeTimer = setTimeout(() => this.runChangeRefresh(), Math.max(CHANGE_DEBOUNCE_MS, untilNextAllowed));
+  }
+
+  private runChangeRefresh(): void {
+    this.changeTimer = undefined;
+    if (this.isRefreshing) {
+      // the refresh in flight may have read the files before this change: ask again once it is done
+      this.scheduleChangeRefresh();
+      return;
+    }
+    this.lastChangeRefreshAt = Date.now();
+    void this.refresh();
   }
 
   private copyPath(row: IReviewOverviewRow): void {
