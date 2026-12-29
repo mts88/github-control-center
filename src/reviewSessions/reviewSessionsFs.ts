@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { watch } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseSession } from "./reviewSessions";
@@ -69,4 +70,21 @@ export function readProcessTable(platform: string): Promise<ProcessTable | undef
       resolve(error ? undefined : parseProcessTable(stdout));
     });
   });
+}
+
+/**
+ * Calls `onChange` whenever something in `dir` is created, written or removed — Claude Code rewrites a session
+ * file when its status changes, so this is how the overview learns of it without polling. Best effort: a missing
+ * directory or a file system without change events (some network homes) yields a watcher that never fires, which
+ * is why the caller keeps a slow safety refresh.
+ */
+export function watchSessions(dir: string, onChange: () => void): { dispose(): void } {
+  try {
+    const watcher = watch(dir, { persistent: false }, () => onChange());
+    // an error after start (the directory was removed) must not reach the extension host as an unhandled event
+    watcher.on("error", () => watcher.close());
+    return { dispose: () => watcher.close() };
+  } catch {
+    return { dispose: () => undefined };
+  }
 }
