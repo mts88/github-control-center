@@ -4,11 +4,11 @@ import { buildReviewCommandLine, startClaudeReview, type IClaudeReviewDeps } fro
 import type { LocalCloneResult } from "./localClone";
 
 const REVIEWER_NOTE =
-  "You are reviewing pull request #12 as a reviewer, not as its author. Report findings only: do not modify, commit or push code.";
+  "You are reviewing pull request #12 as a reviewer, not as its author: do not modify, commit or push code.";
 const VERIFICATION_NOTE =
   "Treat the review findings as candidates. Unless the review already verified them, have one fresh read-only subagent, given each claim and its location but not your reasoning, try to refute them against the actual code. Then list every finding, refuted ones included, with a verdict - confirmed, downgraded or refuted - and the file and line behind it.";
 const COMMENT_DRAFT_NOTE =
-  "For each confirmed or downgraded finding also draft a pull request comment in the language of the pull request: friendly, constructive and brief. Never post to GitHub: drafts stay in this session.";
+  "For each confirmed or downgraded finding also draft a pull request comment in the language of the pull request: friendly, constructive and brief. Post nothing on your own: comment on, approve or request changes on the pull request only when the user asks.";
 const SHELL_UNSAFE_PATTERN = /["$`\\!%\n]/;
 // a macOS terminal still in canonical mode (shell not ready yet) drops a typed line of 1024 bytes or more
 const CANONICAL_MODE_LINE_LIMIT = 1024;
