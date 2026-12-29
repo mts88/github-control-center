@@ -1,15 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
 import type { IPullRequest } from "../core/types";
-import { buildReviewCommandLine, startClaudeReview, type IClaudeReviewDeps } from "./claudeReview";
+import {
+  buildReviewCommandLine,
+  describeReviewShells,
+  formatReviewTerminalName,
+  parseReviewTerminalName,
+  startClaudeReview,
+  type IClaudeReviewDeps,
+} from "./claudeReview";
 import type { LocalCloneResult } from "./localClone";
 
 const REVIEWER_NOTE =
-  "You are reviewing pull request #12 as a reviewer, not as its author: do not modify, commit or push code.";
+  "You review pull request #12 as a reviewer, not its author: never modify, commit or push code.";
 const VERIFICATION_NOTE =
-  "Treat the review findings as candidates. Unless the review already verified them, have one fresh read-only subagent, given each claim and its location but not your reasoning, try to refute them against the code. Then list every finding, refuted ones included, with a verdict - confirmed, downgraded or refuted - and the file and line behind it.";
-const THREAD_NOTE = "First read the review threads: skip findings one already covers, resolved or not.";
+  "Findings are candidates: unless the review already verified them, have one fresh read-only subagent, given each claim and its location but not your reasoning, try to refute them against the code. Then list them all, refuted ones too, with file, line and verdict: confirmed, downgraded or refuted.";
+const PROBLEM_ONLY_NOTE = "State each problem and why it matters, and no fix unless the user asks: the author decides that.";
+const THREAD_NOTE = "Skip any finding a review thread already covers, resolved or not.";
 const COMMENT_DRAFT_NOTE =
-  "For each confirmed or downgraded finding draft a comment in the language of the pull request: friendly, constructive and brief. Post nothing on your own: comment, approve or request changes only when the user asks.";
+  "For each confirmed or downgraded finding draft a friendly, brief comment in the pull request's language. Post nothing on your own: comment, approve or request changes only when the user asks.";
 const SHELL_UNSAFE_PATTERN = /["$`\\!%\n]/;
 // a macOS terminal still in canonical mode (shell not ready yet) drops a typed line of 1024 bytes or more
 const CANONICAL_MODE_LINE_LIMIT = 1024;
@@ -17,7 +25,7 @@ const LONG_COMMAND_PATH = `/opt/my tools/${"a".repeat(186)}`;
 const HIGH_PR_NUMBER = 99999;
 const MISSING_CLI_MESSAGE = "Claude Code CLI not found. Check the githubControlCenter.ai.claude.command setting.";
 
-function expectedLine(binary: string, notes: string = `${VERIFICATION_NOTE} ${THREAD_NOTE}`): string {
+function expectedLine(binary: string, notes: string = `${VERIFICATION_NOTE} ${PROBLEM_ONLY_NOTE} ${THREAD_NOTE}`): string {
   return `${binary} --worktree "#12" --append-system-prompt "${notes}" "/code-review 12"`;
 }
 
@@ -66,13 +74,13 @@ function buildDeps(options: IBuildDepsOptions = {}) {
 }
 
 describe("buildReviewCommandLine", () => {
-  it("builds the worktree and review command with the verification and thread notes for the author's own PR", () => {
+  it("builds the worktree and review command with the verification, problem-only and thread notes for the author's own PR", () => {
     expect(buildReviewCommandLine("claude", 12, false)).toBe(expectedLine("claude"));
   });
 
-  it("sends the reviewer, verification, thread and comment draft notes in that order when reviewing someone else's PR", () => {
+  it("sends the reviewer, verification, problem-only, thread and comment draft notes in that order when reviewing someone else's PR", () => {
     expect(buildReviewCommandLine("claude", 12, true)).toBe(
-      expectedLine("claude", `${REVIEWER_NOTE} ${VERIFICATION_NOTE} ${THREAD_NOTE} ${COMMENT_DRAFT_NOTE}`),
+      expectedLine("claude", `${REVIEWER_NOTE} ${VERIFICATION_NOTE} ${PROBLEM_ONLY_NOTE} ${THREAD_NOTE} ${COMMENT_DRAFT_NOTE}`),
     );
   });
 
@@ -198,5 +206,43 @@ describe("startClaudeReview", () => {
 
     expect(deps.notifyError).toHaveBeenCalledWith("Could not locate a local clone: spawn git ENOENT");
     expect(deps.openTerminal).not.toHaveBeenCalled();
+  });
+});
+
+describe("review terminal name", () => {
+  it("reads back the repository and PR number it was built from", () => {
+    const name = formatReviewTerminalName("owner/repo", 12);
+
+    expect(name).toBe("Claude review · owner/repo#12");
+    expect(parseReviewTerminalName(name)).toEqual({ repo: "owner/repo", prNumber: 12 });
+  });
+
+  it("handles repository names with dots, dashes and underscores", () => {
+    expect(parseReviewTerminalName(formatReviewTerminalName("Some-Org/my_repo.js", 2152))).toEqual({ repo: "Some-Org/my_repo.js", prNumber: 2152 });
+  });
+
+  it("does not recognise other terminals", () => {
+    expect(parseReviewTerminalName("zsh")).toBeUndefined();
+    expect(parseReviewTerminalName("Claude review · owner/repo")).toBeUndefined();
+    expect(parseReviewTerminalName("Claude review · owner/repo#12 (2)")).toBeUndefined();
+    expect(parseReviewTerminalName("My Claude review · owner/repo#12")).toBeUndefined();
+    expect(parseReviewTerminalName("Claude review · repo#12")).toBeUndefined();
+  });
+});
+
+describe("describeReviewShells", () => {
+  it("counts only the terminals named as review shells", () => {
+    const names = ["zsh", formatReviewTerminalName("owner/repo", 12), "node", formatReviewTerminalName("owner/other", 7)];
+
+    expect(describeReviewShells(names)).toBe("2 shells open");
+  });
+
+  it("uses the singular for one shell", () => {
+    expect(describeReviewShells([formatReviewTerminalName("owner/repo", 12)])).toBe("1 shell open");
+  });
+
+  it("says nothing when there is none", () => {
+    expect(describeReviewShells(["zsh"])).toBe("");
+    expect(describeReviewShells([])).toBe("");
   });
 });

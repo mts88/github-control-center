@@ -1,7 +1,7 @@
 {
   "name": "github-control-center",
   "displayName": "GitHub Control Center",
-  "description": "A control center for a developer's daily GitHub activities: PRs to review, your PRs, notifications, and a full PR page inside VSCode",
+  "description": "A control center for a developer's daily GitHub activities: PRs to review, your PRs, notifications, a full PR page, in-editor code review, and AI reviews with Claude Code",
   "version": "1.13.1",
   "publisher": "mts88",
   "icon": "images/icon.png",
@@ -65,6 +65,12 @@
           "id": "githubControlCenter.mine",
           "name": "My PRs",
           "icon": "$(git-pull-request)"
+        },
+        {
+          "id": "githubControlCenter.reviews",
+          "type": "webview",
+          "name": "Claude Reviews",
+          "icon": "$(checklist)"
         }
       ]
     },
@@ -223,6 +229,12 @@
         "command": "githubControlCenter.clearBriefCache",
         "title": "Clear AI Brief Cache",
         "category": "GitHub Control Center"
+      },
+      {
+        "command": "githubControlCenter.openReviewOverview",
+        "title": "Open Claude Reviews",
+        "category": "GitHub Control Center",
+        "icon": "$(checklist)"
       }
     ],
     "configuration": [
@@ -398,6 +410,11 @@
           "command": "githubControlCenter.refresh",
           "when": "view == githubControlCenter.toReview || view == githubControlCenter.reviewed || view == githubControlCenter.mine",
           "group": "navigation@1"
+        },
+        {
+          "command": "githubControlCenter.openReviewOverview",
+          "when": "view == githubControlCenter.toReview || view == githubControlCenter.reviewed || view == githubControlCenter.mine",
+          "group": "navigation@3"
         },
         {
           "command": "githubControlCenter.viewFilesAsTree",
