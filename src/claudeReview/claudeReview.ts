@@ -16,9 +16,10 @@ const PLAIN_COMMAND_PATTERN = /^[\w./\\:@~+-]+$/;
 // typed inside double quotes into five shells: no double quote, $, backtick, backslash, ! or %. Kept short on purpose:
 // a macOS terminal still in canonical mode drops a typed line of 1024 bytes or more (the spec enforces both)
 const VERIFICATION_NOTE =
-  "Treat the review findings as candidates. Unless the review already verified them, have one fresh read-only subagent, given each claim and its location but not your reasoning, try to refute them against the actual code. Then list every finding, refuted ones included, with a verdict - confirmed, downgraded or refuted - and the file and line behind it.";
+  "Treat the review findings as candidates. Unless the review already verified them, have one fresh read-only subagent, given each claim and its location but not your reasoning, try to refute them against the code. Then list every finding, refuted ones included, with a verdict - confirmed, downgraded or refuted - and the file and line behind it.";
+const THREAD_NOTE = "First read the review threads: skip findings one already covers, resolved or not.";
 const COMMENT_DRAFT_NOTE =
-  "For each confirmed or downgraded finding also draft a pull request comment in the language of the pull request: friendly, constructive and brief. Post nothing on your own: comment on, approve or request changes on the pull request only when the user asks.";
+  "For each confirmed or downgraded finding draft a comment in the language of the pull request: friendly, constructive and brief. Post nothing on your own: comment, approve or request changes only when the user asks.";
 const MISSING_CLI_MESSAGE = "Claude Code CLI not found. Check the githubControlCenter.ai.claude.command setting.";
 
 /**
@@ -32,7 +33,8 @@ export function buildReviewCommandLine(command: string, prNumber: number, asRevi
   // or backtick is not escaped — the user's own machine-scoped setting; all documented in the README
   const binary = PLAIN_COMMAND_PATTERN.test(command) ? command : `"${command}"`;
   const reviewerNote = `You are reviewing pull request #${prNumber} as a reviewer, not as its author: do not modify, commit or push code.`;
-  const notes = asReviewer ? `${reviewerNote} ${VERIFICATION_NOTE} ${COMMENT_DRAFT_NOTE}` : VERIFICATION_NOTE;
+  const sharedNotes = `${VERIFICATION_NOTE} ${THREAD_NOTE}`;
+  const notes = asReviewer ? `${reviewerNote} ${sharedNotes} ${COMMENT_DRAFT_NOTE}` : sharedNotes;
   return `${binary} --worktree "#${prNumber}" --append-system-prompt "${notes}" "/code-review ${prNumber}"`;
 }
 
