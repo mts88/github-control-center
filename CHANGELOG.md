@@ -1,3 +1,10 @@
+# [1.14.0](https://github.com/mts88/github-control-center/compare/v1.13.1...v1.14.0) (2026-12-29)
+
+
+### Features
+
+* **review:** add a claude reviews overview in the sidebar and a tab ([#32](https://github.com/mts88/github-control-center/issues/32)) ([76e39da](https://github.com/mts88/github-control-center/commit/76e39da17b7964018d71522704c09ab32b2eb37a)), closes [#12](https://github.com/mts88/github-control-center/issues/12)
+
 ## [1.13.1](https://github.com/mts88/github-control-center/compare/v1.13.0...v1.13.1) (2026-12-29)
 
 

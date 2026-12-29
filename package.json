@@ -2,7 +2,7 @@
   "name": "github-control-center",
   "displayName": "GitHub Control Center",
   "description": "A control center for a developer's daily GitHub activities: PRs to review, your PRs, notifications, a full PR page, in-editor code review, and AI reviews with Claude Code",
-  "version": "1.13.1",
+  "version": "1.14.0",
   "publisher": "mts88",
   "icon": "images/icon.png",
   "galleryBanner": {
