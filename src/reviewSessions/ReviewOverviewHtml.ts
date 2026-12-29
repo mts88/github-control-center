@@ -155,7 +155,8 @@ const SCRIPT = `
     }
     root.replaceChildren(...nodes);
     const focusTarget = focusKey ? focusTargets.get(focusKey) : undefined;
-    if (focusTarget) {
+    // a row stays the active element after its click moved the keyboard to the terminal: never pull it back
+    if (focusTarget && document.hasFocus()) {
       focusTarget.focus();
     }
   }
