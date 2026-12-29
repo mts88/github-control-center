@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import type { IPullRequest } from "../core/types";
-import { buildReviewCommandLine, formatReviewTerminalName, parseReviewTerminalName, startClaudeReview, type IClaudeReviewDeps } from "./claudeReview";
+import {
+  buildReviewCommandLine,
+  describeReviewShells,
+  formatReviewTerminalName,
+  parseReviewTerminalName,
+  startClaudeReview,
+  type IClaudeReviewDeps,
+} from "./claudeReview";
 import type { LocalCloneResult } from "./localClone";
 
 const REVIEWER_NOTE =
@@ -219,5 +226,22 @@ describe("review terminal name", () => {
     expect(parseReviewTerminalName("Claude review · owner/repo#12 (2)")).toBeUndefined();
     expect(parseReviewTerminalName("My Claude review · owner/repo#12")).toBeUndefined();
     expect(parseReviewTerminalName("Claude review · repo#12")).toBeUndefined();
+  });
+});
+
+describe("describeReviewShells", () => {
+  it("counts only the terminals named as review shells", () => {
+    const names = ["zsh", formatReviewTerminalName("owner/repo", 12), "node", formatReviewTerminalName("owner/other", 7)];
+
+    expect(describeReviewShells(names)).toBe("2 shells open");
+  });
+
+  it("uses the singular for one shell", () => {
+    expect(describeReviewShells([formatReviewTerminalName("owner/repo", 12)])).toBe("1 shell open");
+  });
+
+  it("says nothing when there is none", () => {
+    expect(describeReviewShells(["zsh"])).toBe("");
+    expect(describeReviewShells([])).toBe("");
   });
 });
