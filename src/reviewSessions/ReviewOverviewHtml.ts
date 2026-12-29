@@ -18,6 +18,8 @@ const STYLE = `
   .path span { overflow-wrap: anywhere; }
   button { flex: none; background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); border: 0; border-radius: 3px; padding: 2px 8px; font-size: 0.85em; cursor: pointer; }
   button:hover { background: var(--vscode-button-secondaryHoverBackground); }
+  .copy { min-width: 68px; }
+  .copy.copied, .copy.copied:hover { background: transparent; color: var(--vscode-testing-iconPassed, var(--vscode-foreground)); cursor: default; }
   .busy .dot { background: var(--vscode-charts-blue); border-color: var(--vscode-charts-blue); }
   .busy .status { color: var(--vscode-charts-blue); }
   .idle .dot { border-color: var(--vscode-foreground); }
@@ -46,6 +48,7 @@ const SCRIPT = `
   }
   const GROUP_TITLES = { terminal: "In this window", session: "Elsewhere on this machine" };
   const STATUS_CLASSES = { busy: "busy", idle: "idle", "no session": "none" };
+  const COPIED_FEEDBACK_MS = 1500;
   const EMPTY_TEXT = "No Claude review is running. Start one with Review with Claude on a pull request.";
 
   function element(tag, className, text) {
@@ -77,9 +80,19 @@ const SCRIPT = `
       const copy = element("button", "copy", "Copy");
       copy.type = "button";
       copy.title = "Copy the worktree path";
+      // announced by screen readers when the label flips
+      copy.setAttribute("aria-live", "polite");
       copy.addEventListener("click", (event) => {
         event.stopPropagation();
         send("copyPath", row.token);
+        // ponytail: shown on click, not on the extension's confirmation — the token of a row on screen is valid
+        // unless a refresh dropped the row this instant. Add a "copied" reply message if that ever matters.
+        copy.textContent = "\u2713 Copied";
+        copy.classList.add("copied");
+        setTimeout(() => {
+          copy.textContent = "Copy";
+          copy.classList.remove("copied");
+        }, COPIED_FEEDBACK_MS);
       });
       copy.addEventListener("keydown", (event) => event.stopPropagation());
       path.append(element("span", "", row.worktreePath), copy);
