@@ -224,6 +224,31 @@ describe("ReviewOverviewController", () => {
       expect(deps.readSessions).toHaveBeenCalledTimes(2);
     });
 
+    it("reads again shortly after a session file could not be read", async () => {
+      const { controller, deps, state, watch } = createHarness();
+      controller.setSurfaceVisible("tab", true);
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      // caught half-written: nothing guarantees another change event for it
+      state.unreadable = ["500.json"];
+      watch.fire?.();
+      await vi.advanceTimersByTimeAsync(250);
+      state.unreadable = [];
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect(deps.readSessions).toHaveBeenCalledTimes(3);
+    });
+
+    it("reads only once more for a file that stays unreadable", async () => {
+      const { controller, deps, state } = createHarness();
+      state.unreadable = ["9.json"];
+
+      controller.setSurfaceVisible("tab", true);
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(deps.readSessions).toHaveBeenCalledTimes(2);
+    });
+
     it("reads once for a burst of changes", async () => {
       const { controller, deps, watch } = createHarness();
       controller.setSurfaceVisible("tab", true);
