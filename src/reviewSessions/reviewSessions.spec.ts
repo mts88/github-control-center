@@ -385,6 +385,47 @@ describe("buildOverviewRows", () => {
     expect(rows.map((row) => row.key)).toEqual(["session:600", "session:601"]);
   });
 
+  describe("a session of another pull request under a review terminal", () => {
+    const otherReview = reviewSession({
+      pid: 601,
+      status: "busy",
+      cwd: "/home/dev/acme/.claude/worktrees/pr-13",
+      worktreePath: "/home/dev/acme/.claude/worktrees/pr-13",
+      prNumber: 13,
+    });
+    const hostedRow = ["session:601", "busy", "running in the terminal of another review", "/home/dev/acme/.claude/worktrees/pr-13", false];
+
+    function summarise(rows: ReturnType<typeof buildOverviewRows>): unknown[][] {
+      return rows.map((row) => [row.key, row.status, row.detail, row.worktreePath, row.isFocusable]);
+    }
+
+    it("gets its own row when it was started from inside the terminal's review", () => {
+      const rows = buildOverviewRows({
+        terminals: [terminal({ shellPid: 100 })],
+        sessions: [reviewSession({ pid: 500, status: "idle" }), otherReview],
+        processTable: processTable([500, 100], [601, 500]),
+        platform: "darwin",
+        isProcessAlive: alwaysAlive,
+        prs: noPrs,
+      });
+
+      expect(summarise(rows)).toEqual([["t1", "idle", undefined, "/home/dev/acme/.claude/worktrees/pr-12", true], hostedRow]);
+    });
+
+    it("never lends its state or path to the terminal's row", () => {
+      const rows = buildOverviewRows({
+        terminals: [terminal({ shellPid: 100, cwd: "/home/dev/acme" })],
+        sessions: [otherReview],
+        processTable: processTable([601, 100]),
+        platform: "darwin",
+        isProcessAlive: alwaysAlive,
+        prs: [{ repo: "acme/app", number: 12, title: "Fix the thing" }],
+      });
+
+      expect(summarise(rows)).toEqual([["t1", "no session", "Fix the thing", "/home/dev/acme/.claude/worktrees/pr-12", true], hostedRow]);
+    });
+  });
+
   it("orders terminals before other sessions, then by label, then by start time", () => {
     const rows = buildOverviewRows({
       terminals: [terminal({ key: "t2", repo: "acme/zeta", prNumber: 3, shellPid: 2 }), terminal({ key: "t1", repo: "acme/app", prNumber: 12, shellPid: 1 })],
