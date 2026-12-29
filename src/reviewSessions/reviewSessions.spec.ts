@@ -357,6 +357,34 @@ describe("buildOverviewRows", () => {
     expect(row.status).toBe("idle");
   });
 
+  it("lists a review running elsewhere once when a helper Claude runs under it", () => {
+    const rows = buildOverviewRows({
+      terminals: [],
+      sessions: [reviewSession({ pid: 600, status: "idle", startedAt: 1 }), reviewSession({ pid: 601, status: "busy", startedAt: 2 })],
+      // 300 is a wrapper between the review session and the helper it started
+      processTable: processTable([600, 9], [300, 600], [601, 300]),
+      platform: "darwin",
+      isProcessAlive: alwaysAlive,
+      prs: noPrs,
+    });
+
+    expect(rows.map((row) => [row.key, row.status])).toEqual([["session:600", "idle"]]);
+  });
+
+  it("keeps a review started from inside the review of another pull request", () => {
+    const otherReview = reviewSession({ pid: 601, cwd: "/home/dev/acme/.claude/worktrees/pr-13", worktreePath: "/home/dev/acme/.claude/worktrees/pr-13", prNumber: 13 });
+    const rows = buildOverviewRows({
+      terminals: [],
+      sessions: [reviewSession({ pid: 600 }), otherReview],
+      processTable: processTable([600, 9], [601, 600]),
+      platform: "darwin",
+      isProcessAlive: alwaysAlive,
+      prs: noPrs,
+    });
+
+    expect(rows.map((row) => row.key)).toEqual(["session:600", "session:601"]);
+  });
+
   it("orders terminals before other sessions, then by label, then by start time", () => {
     const rows = buildOverviewRows({
       terminals: [terminal({ key: "t2", repo: "acme/zeta", prNumber: 3, shellPid: 2 }), terminal({ key: "t1", repo: "acme/app", prNumber: 12, shellPid: 1 })],
