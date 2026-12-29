@@ -1,7 +1,7 @@
 import { toErrorMessage } from "../core/errors";
 import { buildOverviewRows, formatAge, toReviewSession } from "./reviewSessions";
 import type { IReviewOverviewRow, IReviewSession, IReviewTerminal, ProcessTable } from "./reviewSessions";
-import type { ISessionsRead } from "./reviewSessionsFs";
+import type { ISessionsRead, ISessionsWatcher } from "./reviewSessionsFs";
 
 /** What the webview gets for a row: display text and an opaque token, never a pid, a terminal key or a session id. */
 export interface IOverviewViewRow {
@@ -34,7 +34,7 @@ export interface IReviewOverviewDeps {
   log(message: string): void;
   newToken(): string;
   /** calls `onChange` when a session file is created, written or removed; best effort (may never fire) */
-  watchSessions(onChange: () => void): { dispose(): void };
+  watchSessions(onChange: () => void): ISessionsWatcher;
   /** opens the overview tab (the sidebar's button) */
   openOverview(): void;
 }
@@ -79,7 +79,7 @@ export class ReviewOverviewController {
   private readonly visibleSurfaces = new Set<OverviewSurface>();
   private safetyTimer: ReturnType<typeof setInterval> | undefined;
   private changeTimer: ReturnType<typeof setTimeout> | undefined;
-  private watcher: { dispose(): void } | undefined;
+  private watcher: ISessionsWatcher | undefined;
   private lastChangeRefreshAt = 0;
   private isRefreshing = false;
   private lastPosted: string | undefined;
@@ -105,8 +105,8 @@ export class ReviewOverviewController {
     // the surface that just appeared is empty: whatever was posted before never reached it
     this.lastPosted = undefined;
     if (this.safetyTimer === undefined) {
-      this.safetyTimer = setInterval(() => void this.refresh(), SAFETY_REFRESH_INTERVAL_MS);
-      this.watcher = this.deps.watchSessions(() => this.scheduleChangeRefresh());
+      this.safetyTimer = setInterval(() => this.runSafetyRefresh(), SAFETY_REFRESH_INTERVAL_MS);
+      this.ensureWatching();
     }
     void this.refresh();
   }
@@ -169,6 +169,20 @@ export class ReviewOverviewController {
     this.changeTimer = undefined;
     this.watcher?.dispose();
     this.watcher = undefined;
+  }
+
+  private runSafetyRefresh(): void {
+    this.ensureWatching();
+    void this.refresh();
+  }
+
+  /** A watcher cannot start before Claude Code creates the sessions directory, and stops if it is removed. */
+  private ensureWatching(): void {
+    if (this.watcher?.isWatching()) {
+      return;
+    }
+    this.watcher?.dispose();
+    this.watcher = this.deps.watchSessions(() => this.scheduleChangeRefresh());
   }
 
   private scheduleChangeRefresh(): void {

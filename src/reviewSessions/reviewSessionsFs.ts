@@ -83,19 +83,30 @@ export function isProcessAlive(pid: number): boolean {
   }
 }
 
+export interface ISessionsWatcher {
+  dispose(): void;
+  /** false when the directory could not be watched, or no longer is: the caller may try again later */
+  isWatching(): boolean;
+}
+
 /**
  * Calls `onChange` whenever something in `dir` is created, written or removed — Claude Code rewrites a session
  * file when its status changes, so this is how the overview learns of it without polling. Best effort: a missing
  * directory or a file system without change events (some network homes) yields a watcher that never fires, which
  * is why the caller keeps a slow safety refresh.
  */
-export function watchSessions(dir: string, onChange: () => void): { dispose(): void } {
+export function watchSessions(dir: string, onChange: () => void): ISessionsWatcher {
   try {
     const watcher = watch(dir, { persistent: false }, () => onChange());
+    let isWatching = true;
+    const close = (): void => {
+      isWatching = false;
+      watcher.close();
+    };
     // an error after start (the directory was removed) must not reach the extension host as an unhandled event
-    watcher.on("error", () => watcher.close());
-    return { dispose: () => watcher.close() };
+    watcher.on("error", close);
+    return { dispose: close, isWatching: () => isWatching };
   } catch {
-    return { dispose: () => undefined };
+    return { dispose: () => undefined, isWatching: () => false };
   }
 }
