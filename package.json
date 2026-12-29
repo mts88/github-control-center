@@ -223,6 +223,12 @@
         "command": "githubControlCenter.clearBriefCache",
         "title": "Clear AI Brief Cache",
         "category": "GitHub Control Center"
+      },
+      {
+        "command": "githubControlCenter.openReviewOverview",
+        "title": "Open Claude Reviews",
+        "category": "GitHub Control Center",
+        "icon": "$(checklist)"
       }
     ],
     "configuration": [
@@ -398,6 +404,11 @@
           "command": "githubControlCenter.refresh",
           "when": "view == githubControlCenter.toReview || view == githubControlCenter.reviewed || view == githubControlCenter.mine",
           "group": "navigation@1"
+        },
+        {
+          "command": "githubControlCenter.openReviewOverview",
+          "when": "view == githubControlCenter.toReview || view == githubControlCenter.reviewed || view == githubControlCenter.mine",
+          "group": "navigation@3"
         },
         {
           "command": "githubControlCenter.viewFilesAsTree",

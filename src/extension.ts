@@ -23,7 +23,8 @@ import {
 import { ReviewController, type IPatchKey } from "./review/ReviewController";
 import { detectAi, runAiPrompt } from "./brief/ai";
 import { homedir } from "node:os";
-import { startClaudeReview } from "./claudeReview/claudeReview";
+import { join } from "node:path";
+import { parseReviewTerminalName, startClaudeReview } from "./claudeReview/claudeReview";
 import { findLocalClone, type ILocalCloneDeps } from "./claudeReview/localClone";
 import { expandHome, inspectRepo, listRepoDirs } from "./claudeReview/localCloneFs";
 import { BriefStore, type PersistedBrief } from "./brief/briefState";
@@ -41,11 +42,16 @@ import { PollScheduler } from "./poll/PollScheduler";
 import { PrTreeProvider, type FilesLayout, type IFileNode, type TreeNode } from "./tree/PrTreeProvider";
 import { PR_URI_SCHEME } from "./review/prUri";
 import { ReviewDecisionTracker } from "./poll/ReviewDecisionTracker";
+import { ReviewOverviewController } from "./reviewSessions/ReviewOverviewController";
+import { ReviewOverviewPanel } from "./reviewSessions/ReviewOverviewPanel";
+import type { IReviewTerminal } from "./reviewSessions/reviewSessions";
+import { readProcessTable, readSessions } from "./reviewSessions/reviewSessionsFs";
 import type { IPrFile, IPrFilePatch, IPullRequest } from "./core/types";
 
 const BRIEF_CACHE_STATE_KEY = "githubControlCenter.briefCache";
 // owner/repo (lower-cased) → main checkout path; local paths, never passed to setKeysForSync
 const LOCAL_CLONES_STATE_KEY = "githubControlCenter.localClones";
+const TERMINAL_PID_TIMEOUT_MS = 1000;
 // config sections that feed the poll pipeline: an event touching only ai.* keys skips the poll
 const NON_AI_SECTIONS = ["badge", "notifications", "mutedRepos", "toReview", "updateBranch", "files"].map(
   (section) => `githubControlCenter.${section}`,
@@ -334,6 +340,8 @@ export function activate(context: vscode.ExtensionContext): void {
   const detailsPanel = new PrDetailsPanel(context.extensionUri);
   // repos seen in the last raw snapshot (pre-filter, so muted ones stay unmutable from the picker)
   let knownRepos = new Set<string>();
+  // the last raw (pre-filter) snapshot: the review overview reads PR titles from it
+  let lastRawPrs: IPullRequest[] = [];
   // results are pinned to the head oid — a push invalidates naturally. Hydrated from globalState
   // so a window reload keeps the briefs — local only (never setKeysForSync: PR content)
   const briefStore = new BriefStore(context.globalState.get<PersistedBrief[]>(BRIEF_CACHE_STATE_KEY, []));
@@ -526,6 +534,72 @@ export function activate(context: vscode.ExtensionContext): void {
     });
   }
 
+  // review overview: terminals are identified by a key minted here, so nothing about them leaves the extension
+  const terminalKeys = new WeakMap<vscode.Terminal, string>();
+  const terminalShellPids = new WeakMap<vscode.Terminal, number>();
+  let terminalKeyCount = 0;
+
+  function terminalKey(terminal: vscode.Terminal): string {
+    const known = terminalKeys.get(terminal);
+    if (known !== undefined) {
+      return known;
+    }
+    terminalKeyCount += 1;
+    const key = `terminal:${terminalKeyCount}`;
+    terminalKeys.set(terminal, key);
+    return key;
+  }
+
+  async function terminalShellPid(terminal: vscode.Terminal): Promise<number | undefined> {
+    const known = terminalShellPids.get(terminal);
+    if (known !== undefined) {
+      return known;
+    }
+    // a terminal that never reports its pid must not freeze the overview: unknown now, asked again next refresh
+    const timedOut = new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), TERMINAL_PID_TIMEOUT_MS));
+    const shellPid = await Promise.race([terminal.processId, timedOut]);
+    if (shellPid !== undefined) {
+      terminalShellPids.set(terminal, shellPid);
+    }
+    return shellPid;
+  }
+
+  async function toReviewTerminal(terminal: vscode.Terminal): Promise<IReviewTerminal | undefined> {
+    const review = parseReviewTerminalName(terminal.name);
+    if (review === undefined) {
+      return undefined;
+    }
+    const cwd = "cwd" in terminal.creationOptions ? terminal.creationOptions.cwd : undefined;
+    const cwdPath = typeof cwd === "string" ? cwd : cwd?.fsPath;
+    return { key: terminalKey(terminal), ...review, shellPid: await terminalShellPid(terminal), cwd: cwdPath };
+  }
+
+  const reviewOverviewPanel = new ReviewOverviewPanel();
+  const reviewOverview = new ReviewOverviewController({
+    platform: process.platform,
+    listTerminals: async () => {
+      const reviewTerminals = await Promise.all(vscode.window.terminals.map(toReviewTerminal));
+      return reviewTerminals.filter((terminal): terminal is IReviewTerminal => terminal !== undefined);
+    },
+    // Claude Code's own session registry; the layout is internal to it, so every read is defensive
+    readSessions: () => readSessions(join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "sessions"), process.platform),
+    readProcessTable: () => readProcessTable(process.platform),
+    prs: () => lastRawPrs,
+    postRows: (rows, notice) => reviewOverviewPanel.postRows(rows, notice),
+    focusTerminal: (key) => {
+      // resolved among the terminals open right now: a closed one is simply not there
+      const terminal = vscode.window.terminals.find((candidate) => terminalKeys.get(candidate) === key);
+      terminal?.show();
+      return terminal !== undefined;
+    },
+    copyText: (text) => void vscode.env.clipboard.writeText(text),
+    now: () => Date.now(),
+    log: (message) => output.appendLine(`[${new Date().toISOString()}] ${message}`),
+    newToken: () => crypto.randomUUID(),
+  });
+  reviewOverviewPanel.onMessage((message) => void reviewOverview.handleMessage(message));
+  reviewOverviewPanel.onVisibilityChange((isVisible) => reviewOverview.setVisible(isVisible));
+
   const detailsSession = new DetailsSession({
     panel: detailsPanel,
     getSession,
@@ -625,6 +699,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const snapshot = approvalOverlay.apply(await fetchPullRequests(session.accessToken));
       const allPrs = [...snapshot.toReview, ...snapshot.mine, ...snapshot.reviewed];
       knownRepos = new Set(allPrs.map((pr) => pr.repo));
+      lastRawPrs = allPrs;
       // re-points the open-panel PR at the fresh snapshot entry (raw, pre-filter) before silently
       // refreshing it: without this, headRefOid freezes at click time and a push would keep
       // serving the stale brief cache key
@@ -689,6 +764,9 @@ export function activate(context: vscode.ExtensionContext): void {
     output,
     { dispose: () => clearTimeout(pollTimer) },
     { dispose: () => detailsSession.dispose() },
+    { dispose: () => reviewOverview.dispose() },
+    { dispose: () => reviewOverviewPanel.dispose() },
+    vscode.commands.registerCommand("githubControlCenter.openReviewOverview", () => reviewOverviewPanel.show()),
     vscode.window.onDidChangeWindowState((windowState) => {
       pollPaused = !windowState.focused;
       clearTimeout(pollTimer);

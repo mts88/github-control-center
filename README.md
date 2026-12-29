@@ -15,6 +15,7 @@ A VSCode extension built by developers, for developers — to keep your GitHub s
 - [Settings](#settings)
 - [AI features](#ai-features)
   - [Review with Claude](#review-with-claude)
+  - [Claude Reviews overview](#claude-reviews-overview)
 - [Reviewing pull requests](#reviewing-pull-requests)
   - [Changed files](#changed-files)
   - [Diffs](#diffs)
@@ -34,6 +35,7 @@ A VSCode extension built by developers, for developers — to keep your GitHub s
 - **Code review in the editor**: expand a PR row to browse its changed files (directory tree or flat list), open real diffs pinned to the PR's commits — no checkout needed, fork PRs included — and review like on GitHub: comments on a line, a selection, or the whole file, batched into a pending review you submit as Comment / Approve / Request changes. Existing review threads show inline with reply and resolve; per-file viewed checkboxes sync with GitHub.
 - **AI brief** (optional, requires the [Claude Code](https://claude.com/product/claude-code) CLI): a **✨ Brief me** button in the PR details panel produces a reviewer-oriented summary grounded in the diff — what changed, risk areas, suggested reading order. See [AI features](#ai-features).
 - **Review with Claude** (optional, same CLI): one click opens a terminal with a Claude Code session on a worktree of the PR, with `/code-review` already running. Claude reads the existing review threads first, has every finding re-checked against the code (confirmed, downgraded or refuted), and, on a PR you did not author, drafts a comment for each one that stands — nothing is posted unless you ask. See [Review with Claude](#review-with-claude).
+- **Claude Reviews overview**: one tab listing every review shell you opened and whether its Claude session is busy, idle or gone, with the worktree path — click a row to jump to that terminal. See [Claude Reviews overview](#claude-reviews-overview).
 - **Row shortcuts**: inline icons to check out the PR branch or open it in the browser; right-click to copy the URL or branch name, or mute the repository or its whole organization.
 - **Muting with search**: the "Manage Muted Repositories" command opens a picker that live-searches GitHub as you type — mute/unmute repositories or entire organizations in one click.
 - **Zero runtime dependencies**: native `fetch`, VSCode's built-in GitHub authentication, GitHub-rendered markdown (`bodyHTML`). Mermaid diagrams are rendered by a locally bundled copy of mermaid — no CDN, nothing leaves your machine.
@@ -103,6 +105,20 @@ Claude Code fetches the PR head into a worktree under `<clone>/.claude/worktrees
 - **Cross-fork PRs are refused.** The session loads the `.claude/` configuration found in the PR's code — hooks included — inside a clone you already trust, so the feature is limited to PRs whose branch lives in the repository itself. Even there, only start it on PRs from people you trust.
 - **Shells and unusual command paths**: when `githubControlCenter.ai.claude.command` contains spaces or shell punctuation (`'`, `&`, `;`, parentheses…) it is typed in double quotes, which PowerShell does not accept as a command. A Windows path with backslashes is typed as is, which Git Bash does not accept (use forward slashes there). Keeping `claude` on the `PATH` (the default) avoids both.
 - **Requirements**: the Claude Code CLI with the built-in `/code-review` command, and `git` 2.31 or newer. The panel button appears only when the CLI is detected; the row menu entry is always there and reports a missing CLI when clicked.
+
+### Claude Reviews overview
+
+With several reviews running it is hard to tell which terminal belongs to which pull request. The **Claude Reviews** button (the checklist icon in the title bar of the three views, or **GitHub Control Center: Open Claude Reviews** in the command palette) opens a tab that lists them:
+
+- **In this window**: every review terminal opened by **Review with Claude**, with the pull request, the state of its session — `busy` (Claude is working), `idle` (it finished its turn: your move) or `no session` (the shell is open but Claude is not running in it) — how long it has been in that state, and the worktree path with a **Copy** button. Click a row to bring that terminal to the front.
+- **Elsewhere on this machine**: review sessions running in another VSCode window or an external terminal. They are listed with their state and path but cannot be focused from here, and are labelled with the clone's folder name rather than a pull request title.
+
+The list refreshes every 3 seconds while the tab is visible. Things to know:
+
+- The session state is read from Claude Code's own local session files (`~/.claude/sessions`), an internal format that may change with a Claude Code update — if it does, the tab still lists your review terminals, without their state. Nothing is sent anywhere and no conversation content is read.
+- `busy` is what Claude Code reports; whether a session waiting on a permission prompt shows as `busy` has not been verified.
+- A terminal you renamed is no longer recognised as a review terminal. Sessions inside tmux, and on Windows any session beyond the first for the same pull request and clone, cannot be matched to their terminal.
+- The tab is not restored after a window reload: open it again, the rows come back.
 
 ## Reviewing pull requests
 
