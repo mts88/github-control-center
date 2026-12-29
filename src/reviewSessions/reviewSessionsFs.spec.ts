@@ -1,8 +1,9 @@
+import { spawnSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { parseProcessTable, readProcessTable, readSessions, watchSessions } from "./reviewSessionsFs";
+import { isProcessAlive, parseProcessTable, readProcessTable, readSessions, watchSessions } from "./reviewSessionsFs";
 
 describe("readSessions", () => {
   let dir: string;
@@ -72,6 +73,18 @@ describe("readProcessTable", () => {
     const table = await readProcessTable(process.platform);
 
     expect(table?.get(process.pid)?.ppid).toBe(expectedParent);
+  });
+});
+
+describe("isProcessAlive", () => {
+  it("is true for a running process", () => {
+    expect(isProcessAlive(process.pid)).toBe(true);
+  });
+
+  it("is false for a process that has exited", () => {
+    const exited = spawnSync(process.execPath, ["-e", ""]);
+
+    expect(isProcessAlive(exited.pid)).toBe(false);
   });
 });
 

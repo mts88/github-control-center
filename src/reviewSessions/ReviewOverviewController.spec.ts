@@ -21,13 +21,13 @@ interface IHarness {
   controller: ReviewOverviewController;
   posted: Array<{ rows: IOverviewViewRow[]; notice: string | undefined }>;
   logged: string[];
-  state: { terminals: IReviewTerminal[]; sessions: IClaudeSession[]; unreadable: string[]; table: Map<number, IProcessInfo> | undefined; now: number };
+  state: { terminals: IReviewTerminal[]; sessions: IClaudeSession[]; unreadable: string[]; table: Map<number, IProcessInfo> | undefined; alivePids: number[]; now: number };
   /** what the sessions watcher would call; undefined while nothing is watched */
   watch: { fire: (() => void) | undefined; started: number; disposed: number };
 }
 
 function createHarness(): IHarness {
-  const state: IHarness["state"] = { terminals: [terminal({})], sessions: [session({})], unreadable: [], table: processTable([500, 100]), now: 1_000_000 };
+  const state: IHarness["state"] = { terminals: [terminal({})], sessions: [session({})], unreadable: [], table: processTable([500, 100]), alivePids: [500], now: 1_000_000 };
   const posted: IHarness["posted"] = [];
   const logged: string[] = [];
   const watch: IHarness["watch"] = { fire: undefined, started: 0, disposed: 0 };
@@ -37,6 +37,7 @@ function createHarness(): IHarness {
     listTerminals: vi.fn(async () => state.terminals),
     readSessions: vi.fn(async () => ({ sessions: state.sessions, unreadable: state.unreadable })),
     readProcessTable: vi.fn(async () => state.table),
+    isProcessAlive: vi.fn((pid: number) => state.alivePids.includes(pid)),
     prs: () => [{ repo: "acme/app", number: 12, title: "Fix the thing" }],
     postRows: (rows, notice) => void posted.push({ rows, notice }),
     focusTerminal: vi.fn(() => true),
@@ -171,6 +172,16 @@ describe("ReviewOverviewController", () => {
       await controller.refresh();
 
       expect(harness.logged).toEqual([]);
+    });
+
+    it("shows no session for a process that is gone when there is no process table", async () => {
+      const { controller, posted, state } = createHarness();
+      state.table = undefined;
+      state.alivePids = [];
+
+      await controller.refresh();
+
+      expect(posted[0].rows.map((row) => row.status)).toEqual(["no session"]);
     });
 
     it("keeps the last rows and logs when a refresh throws", async () => {

@@ -105,6 +105,10 @@ describe("toReviewSession", () => {
   });
 });
 
+function alwaysAlive(): boolean {
+  return true;
+}
+
 function reviewSession(overrides: Partial<IReviewSession>): IReviewSession {
   return {
     ...session({}),
@@ -127,31 +131,37 @@ describe("isSameProcess", () => {
   it("is true when the pid runs and started when the session file says", () => {
     const table = processTable([500, 100, "Tue Dec 29 09:12:23 2026"]);
 
-    expect(isSameProcess(session({ pid: 500, procStart: "Tue Dec 29 09:12:23 2026" }), table)).toBe(true);
+    expect(isSameProcess(session({ pid: 500, procStart: "Tue Dec 29 09:12:23 2026" }), table, alwaysAlive)).toBe(true);
   });
 
   it("ignores the padding ps puts in front of a one-digit day", () => {
     const table = processTable([500, 100, "Wed Dec  9 09:12:23 2026"]);
 
-    expect(isSameProcess(session({ pid: 500, procStart: "Wed Dec 9 09:12:23 2026" }), table)).toBe(true);
+    expect(isSameProcess(session({ pid: 500, procStart: "Wed Dec 9 09:12:23 2026" }), table, alwaysAlive)).toBe(true);
   });
 
   it("is false when the pid is gone", () => {
-    expect(isSameProcess(session({ pid: 500 }), processTable([501, 100]))).toBe(false);
+    expect(isSameProcess(session({ pid: 500 }), processTable([501, 100]), alwaysAlive)).toBe(false);
   });
 
   it("is false when the pid was reused by a process started at another time", () => {
     const table = processTable([500, 100, "Wed Dec 30 18:00:00 2026"]);
 
-    expect(isSameProcess(session({ pid: 500, procStart: "Tue Dec 29 09:12:23 2026" }), table)).toBe(false);
+    expect(isSameProcess(session({ pid: 500, procStart: "Tue Dec 29 09:12:23 2026" }), table, alwaysAlive)).toBe(false);
   });
 
   it("trusts the pid alone when the file has no start time", () => {
-    expect(isSameProcess(session({ pid: 500, procStart: undefined }), processTable([500, 100]))).toBe(true);
+    expect(isSameProcess(session({ pid: 500, procStart: undefined }), processTable([500, 100]), alwaysAlive)).toBe(true);
   });
 
-  it("takes the session as alive when the process table could not be read", () => {
-    expect(isSameProcess(session({ pid: 500 }), undefined)).toBe(true);
+  it("asks whether the pid is alive when the process table could not be read", () => {
+    expect(isSameProcess(session({ pid: 500 }), undefined, (pid) => pid === 500)).toBe(true);
+    expect(isSameProcess(session({ pid: 500 }), undefined, () => false)).toBe(false);
+  });
+
+  it("trusts the process table over the liveness probe when it has one", () => {
+    expect(isSameProcess(session({ pid: 500 }), processTable([500, 100]), () => false)).toBe(true);
+    expect(isSameProcess(session({ pid: 500 }), processTable([501, 100]), alwaysAlive)).toBe(false);
   });
 });
 
@@ -220,6 +230,7 @@ describe("buildOverviewRows", () => {
       sessions: [reviewSession({ pid: 500, status: "idle", statusUpdatedAt: 1000 })],
       processTable: processTable([500, 100]),
       platform: "darwin",
+      isProcessAlive: alwaysAlive,
       prs: [{ repo: "Acme/App", number: 12, title: "Fix the thing" }],
     });
 
@@ -238,7 +249,7 @@ describe("buildOverviewRows", () => {
   });
 
   it("keeps a review terminal with no session, pointing at the worktree Claude would use", () => {
-    const [row] = buildOverviewRows({ terminals: [terminal({})], sessions: [], processTable: processTable(), platform: "darwin", prs: noPrs });
+    const [row] = buildOverviewRows({ terminals: [terminal({})], sessions: [], processTable: processTable(), platform: "darwin", isProcessAlive: alwaysAlive, prs: noPrs });
 
     expect(row).toMatchObject({
       group: "terminal",
@@ -251,13 +262,13 @@ describe("buildOverviewRows", () => {
   });
 
   it("builds the worktree path of a session-less terminal with the platform's separator", () => {
-    const [row] = buildOverviewRows({ terminals: [terminal({ cwd: "C:\\dev\\acme" })], sessions: [], processTable: undefined, platform: "win32", prs: noPrs });
+    const [row] = buildOverviewRows({ terminals: [terminal({ cwd: "C:\\dev\\acme" })], sessions: [], processTable: undefined, platform: "win32", isProcessAlive: alwaysAlive, prs: noPrs });
 
     expect(row.worktreePath).toBe("C:\\dev\\acme\\.claude\\worktrees\\pr-12");
   });
 
   it("has no path for a session-less terminal whose folder is unknown", () => {
-    const [row] = buildOverviewRows({ terminals: [terminal({ cwd: undefined })], sessions: [], processTable: undefined, platform: "darwin", prs: noPrs });
+    const [row] = buildOverviewRows({ terminals: [terminal({ cwd: undefined })], sessions: [], processTable: undefined, platform: "darwin", isProcessAlive: alwaysAlive, prs: noPrs });
 
     expect(row.worktreePath).toBeUndefined();
   });
@@ -268,6 +279,7 @@ describe("buildOverviewRows", () => {
       sessions: [reviewSession({ pid: 500, clonePath: "/home/dev/app", worktreePath: "/home/dev/app/.claude/worktrees/pr-12" })],
       processTable: processTable([500, 900]),
       platform: "darwin",
+      isProcessAlive: alwaysAlive,
       prs: [{ repo: "acme/app", number: 12, title: "Fix the thing" }],
     });
 
@@ -285,8 +297,21 @@ describe("buildOverviewRows", () => {
     ]);
   });
 
+  it("drops a session left behind by a dead process when there is no process table", () => {
+    const [row] = buildOverviewRows({
+      terminals: [terminal({})],
+      sessions: [reviewSession({ pid: 500, status: "busy" })],
+      processTable: undefined,
+      platform: "win32",
+      isProcessAlive: () => false,
+      prs: noPrs,
+    });
+
+    expect(row.status).toBe("no session");
+  });
+
   it("drops a session whose pid no longer is the process that wrote the file", () => {
-    const rows = buildOverviewRows({ terminals: [], sessions: [reviewSession({ pid: 500 })], processTable: processTable([501, 1]), platform: "darwin", prs: noPrs });
+    const rows = buildOverviewRows({ terminals: [], sessions: [reviewSession({ pid: 500 })], processTable: processTable([501, 1]), platform: "darwin", isProcessAlive: alwaysAlive, prs: noPrs });
 
     expect(rows).toEqual([]);
   });
@@ -297,6 +322,7 @@ describe("buildOverviewRows", () => {
       sessions: [reviewSession({ pid: 500, status: "idle", startedAt: 1 }), reviewSession({ pid: 501, status: "busy", startedAt: 2 })],
       processTable: processTable([500, 100], [501, 100]),
       platform: "darwin",
+      isProcessAlive: alwaysAlive,
       prs: noPrs,
     });
 
@@ -313,6 +339,7 @@ describe("buildOverviewRows", () => {
       ],
       processTable: processTable([600, 9], [700, 9], [800, 9]),
       platform: "darwin",
+      isProcessAlive: alwaysAlive,
       prs: noPrs,
     });
 
