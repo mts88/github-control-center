@@ -50,6 +50,10 @@ const SCRIPT = `
   const STATUS_CLASSES = { busy: "busy", idle: "idle", "no session": "none" };
   const COPIED_FEEDBACK_MS = 1500;
   const EMPTY_TEXT = "No Claude review is running. Start one with Review with Claude on a pull request.";
+  // every post rebuilds the rows, so what must outlive a rebuild is kept by row token: when the "Copied" label
+  // of a row ends, and the nodes of the current render that can take the keyboard focus back
+  const copiedUntil = new Map();
+  let focusTargets = new Map();
 
   function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -62,6 +66,23 @@ const SCRIPT = `
 
   function send(command, token) {
     vscodeApi.postMessage({ command, token });
+  }
+
+  function trackFocus(node, part, token) {
+    node.dataset.focusKey = part + ":" + token;
+    focusTargets.set(node.dataset.focusKey, node);
+  }
+
+  function showCopied(copy, token) {
+    copy.textContent = "\u2713 Copied";
+    copy.classList.add("copied");
+    setTimeout(() => {
+      copy.textContent = "Copy";
+      copy.classList.remove("copied");
+      if (copiedUntil.get(token) <= Date.now()) {
+        copiedUntil.delete(token);
+      }
+    }, copiedUntil.get(token) - Date.now());
   }
 
   function renderRow(row) {
@@ -87,13 +108,13 @@ const SCRIPT = `
         send("copyPath", row.token);
         // ponytail: shown on click, not on the extension's confirmation — the token of a row on screen is valid
         // unless a refresh dropped the row this instant. Add a "copied" reply message if that ever matters.
-        copy.textContent = "\u2713 Copied";
-        copy.classList.add("copied");
-        setTimeout(() => {
-          copy.textContent = "Copy";
-          copy.classList.remove("copied");
-        }, COPIED_FEEDBACK_MS);
+        copiedUntil.set(row.token, Date.now() + COPIED_FEEDBACK_MS);
+        showCopied(copy, row.token);
       });
+      if (copiedUntil.get(row.token) > Date.now()) {
+        showCopied(copy, row.token);
+      }
+      trackFocus(copy, "copy", row.token);
       copy.addEventListener("keydown", (event) => event.stopPropagation());
       path.append(element("span", "", row.worktreePath), copy);
       node.append(path);
@@ -102,6 +123,7 @@ const SCRIPT = `
       node.classList.add("focusable");
       node.tabIndex = 0;
       node.setAttribute("role", "button");
+      trackFocus(node, "row", row.token);
       node.title = "Show this terminal" + (row.worktreePath ? " — " + row.worktreePath : "");
       node.addEventListener("click", () => send("focus", row.token));
       node.addEventListener("keydown", (event) => {
@@ -115,6 +137,9 @@ const SCRIPT = `
   }
 
   function render(rows, notice) {
+    const focused = document.activeElement;
+    const focusKey = focused && focused.dataset ? focused.dataset.focusKey : undefined;
+    focusTargets = new Map();
     const nodes = [];
     if (notice) {
       nodes.push(element("div", "notice", notice));
@@ -129,6 +154,10 @@ const SCRIPT = `
       nodes.push(element("p", "empty", EMPTY_TEXT));
     }
     root.replaceChildren(...nodes);
+    const focusTarget = focusKey ? focusTargets.get(focusKey) : undefined;
+    if (focusTarget) {
+      focusTarget.focus();
+    }
   }
 
   window.addEventListener("message", (event) => {
@@ -140,8 +169,9 @@ const SCRIPT = `
 `;
 
 /**
- * The static shell of the review overview. Set once per webview: rows arrive afterwards by message and are
- * patched in place, so a refresh never resets scroll or focus. Nothing but the nonce is interpolated.
+ * The static shell of the review overview. Set once per webview: rows arrive afterwards by message and the
+ * list is rebuilt, with the keyboard focus and a running "Copied" label carried over by row token. Nothing but
+ * the nonce is interpolated.
  */
 export function renderReviewOverviewHtml(nonce: string, layout: "tab" | "sidebar"): string {
   const header = layout === "tab" ? "<h1>Claude Reviews</h1>" : '<button id="open" type="button">Open Claude Reviews</button>';
