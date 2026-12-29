@@ -1,14 +1,16 @@
 name: PR Validation
 
-# pull_request_target runs with write permissions from the BASE branch:
-# safe only because no job ever checks out the PR head. Never add a checkout here.
+# GitHub blocks pull_request_target on public repositories by default, and nothing
+# here needs secrets. On a fork PR the token is read-only: the title is still
+# validated, the steps that write (assign, comment) are skipped.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize]
 
 jobs:
   assign-author:
     name: Assign author
+    if: ${{ !github.event.pull_request.head.repo.fork }}
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
@@ -30,7 +32,7 @@ jobs:
 
       - uses: marocchino/sticky-pull-request-comment@v2
         name: Explain the title error
-        if: always() && (steps.lint_pr_title.outputs.error_message != null)
+        if: always() && !github.event.pull_request.head.repo.fork && (steps.lint_pr_title.outputs.error_message != null)
         with:
           header: pr-title-lint-error
           message: |
@@ -46,7 +48,7 @@ jobs:
 
       - uses: marocchino/sticky-pull-request-comment@v2
         name: Remove the stale error comment
-        if: ${{ steps.lint_pr_title.outputs.error_message == null }}
+        if: ${{ !github.event.pull_request.head.repo.fork && steps.lint_pr_title.outputs.error_message == null }}
         with:
           header: pr-title-lint-error
           delete: true
