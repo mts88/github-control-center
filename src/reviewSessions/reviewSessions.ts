@@ -208,6 +208,7 @@ export interface IOverviewInput {
 
 export const NO_SESSION_STATUS = "no session";
 const ELSEWHERE_DETAIL = "not launched from this window";
+const HOSTED_DETAIL = "running in the terminal of another review";
 const MINUTE_MS = 60_000;
 const MINUTES_PER_HOUR = 60;
 const HOURS_PER_DAY = 24;
@@ -235,14 +236,14 @@ function toTerminalRow(terminal: IReviewTerminal, session: IReviewSession | unde
   };
 }
 
-function toSessionRow(session: IReviewSession): IReviewOverviewRow {
+function toSessionRow(session: IReviewSession, detail: string): IReviewOverviewRow {
   const cloneFolder = session.clonePath.split(/[/\\]/).pop() ?? session.clonePath;
   return {
     key: `session:${session.pid}`,
     group: "session",
     // the folder name, never a repository or a PR title: nothing proves a hand-made pr-<n> worktree is that pull request
     label: `${cloneFolder} pr-${session.prNumber}`,
-    detail: ELSEWHERE_DETAIL,
+    detail,
     status: session.status,
     statusSince: session.statusUpdatedAt,
     worktreePath: session.worktreePath,
@@ -259,11 +260,19 @@ export function buildOverviewRows(input: IOverviewInput): IReviewOverviewRow[] {
     .filter((session) => !isHelperSession(session, worktreeByPid, processTable))
     .sort((first, second) => (first.startedAt ?? 0) - (second.startedAt ?? 0));
   const closestByTerminalKey = new Map<string, { session: IReviewSession; depth: number }>();
-  const sessionsElsewhere: IReviewSession[] = [];
+  const sessionRows: IReviewOverviewRow[] = [];
   for (const session of liveSessions) {
     const ownership = findOwnership(session, terminals, processTable, platform);
     if (ownership === undefined) {
-      sessionsElsewhere.push(session);
+      sessionRows.push(toSessionRow(session, ELSEWHERE_DETAIL));
+      continue;
+    }
+    // Ancestry says where a session runs, not what it reviews: a review of another pull request started in a
+    // review terminal (by hand, or from inside its session) keeps a row of its own. Only the PR number is
+    // compared: the same number in another clone would still pass.
+    const isReviewOfTerminal = ownership.terminal.prNumber === session.prNumber;
+    if (!isReviewOfTerminal) {
+      sessionRows.push(toSessionRow(session, HOSTED_DETAIL));
       continue;
     }
     // The session closest to the shell is the review itself: a Claude started below it (a hook or a plugin
@@ -280,8 +289,7 @@ export function buildOverviewRows(input: IOverviewInput): IReviewOverviewRow[] {
   const terminalRows = terminals
     .map((terminal) => toTerminalRow(terminal, closestByTerminalKey.get(terminal.key)?.session, input))
     .sort((first, second) => first.label.localeCompare(second.label));
-  const sessionRows = sessionsElsewhere.map(toSessionRow).sort((first, second) => first.label.localeCompare(second.label));
-  return [...terminalRows, ...sessionRows];
+  return [...terminalRows, ...sessionRows.sort((first, second) => first.label.localeCompare(second.label))];
 }
 
 /** "<1m", "12m", "3h", "2d" — how long ago `since` was; "" without a timestamp. */
