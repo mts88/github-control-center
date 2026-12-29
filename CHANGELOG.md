@@ -1,3 +1,10 @@
+## [1.13.1](https://github.com/mts88/github-control-center/compare/v1.13.0...v1.13.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **review:** let claude review comment and approve when asked ([#31](https://github.com/mts88/github-control-center/issues/31)) ([45652b8](https://github.com/mts88/github-control-center/commit/45652b82f4892e8fcc7e88dbd42a62454091987c))
+
 # [1.13.0](https://github.com/mts88/github-control-center/compare/v1.12.0...v1.13.0) (2026-12-29)
 
 
