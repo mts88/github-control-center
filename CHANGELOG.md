@@ -1,3 +1,10 @@
+# [1.13.0](https://github.com/mts88/github-control-center/compare/v1.12.0...v1.13.0) (2026-12-29)
+
+
+### Features
+
+* **review:** verify claude review findings and draft comments ([#30](https://github.com/mts88/github-control-center/issues/30)) ([18c03c2](https://github.com/mts88/github-control-center/commit/18c03c255083a799135f5cc971f0e6248610834a))
+
 # [1.12.0](https://github.com/mts88/github-control-center/compare/v1.11.2...v1.12.0) (2026-12-23)
 
 
