@@ -150,3 +150,110 @@ export function findOwningTerminal(
 ): IReviewTerminal | undefined {
   return processTable ? findByAncestry(session, terminals, processTable) : findByFolder(session, terminals, platform);
 }
+
+/** One line of the review overview. `key` stays inside the extension: the webview only ever sees a token minted for it. */
+export interface IReviewOverviewRow {
+  key: string;
+  /** "terminal": a review shell of this window. "session": a live review session with no terminal here. */
+  group: "terminal" | "session";
+  label: string;
+  /** the PR title, or why the row cannot be opened */
+  detail: string | undefined;
+  status: string;
+  statusSince: number | undefined;
+  worktreePath: string | undefined;
+  isFocusable: boolean;
+}
+
+export interface IOverviewInput {
+  terminals: readonly IReviewTerminal[];
+  sessions: readonly IReviewSession[];
+  processTable: ProcessTable | undefined;
+  platform: string;
+  /** the last poll snapshot, only read for titles */
+  prs: ReadonlyArray<{ repo: string; number: number; title: string }>;
+}
+
+export const NO_SESSION_STATUS = "no session";
+const ELSEWHERE_DETAIL = "not launched from this window";
+const MINUTE_MS = 60_000;
+const MINUTES_PER_HOUR = 60;
+const HOURS_PER_DAY = 24;
+
+function defaultWorktreePath(terminal: IReviewTerminal, platform: string): string | undefined {
+  if (terminal.cwd === undefined) {
+    return undefined;
+  }
+  const separator = platform === WINDOWS_PLATFORM ? "\\" : "/";
+  return [terminal.cwd.replace(/[/\\]+$/, ""), ".claude", "worktrees", `pr-${terminal.prNumber}`].join(separator);
+}
+
+function toTerminalRow(terminal: IReviewTerminal, session: IReviewSession | undefined, input: IOverviewInput): IReviewOverviewRow {
+  const repo = terminal.repo.toLowerCase();
+  const pr = input.prs.find((candidate) => candidate.number === terminal.prNumber && candidate.repo.toLowerCase() === repo);
+  return {
+    key: terminal.key,
+    group: "terminal",
+    label: `${terminal.repo} #${terminal.prNumber}`,
+    detail: pr?.title,
+    status: session?.status ?? NO_SESSION_STATUS,
+    statusSince: session?.statusUpdatedAt,
+    worktreePath: session?.worktreePath ?? defaultWorktreePath(terminal, input.platform),
+    isFocusable: true,
+  };
+}
+
+function toSessionRow(session: IReviewSession): IReviewOverviewRow {
+  const cloneFolder = session.clonePath.split(/[/\\]/).pop() ?? session.clonePath;
+  return {
+    key: `session:${session.pid}`,
+    group: "session",
+    // the folder name, never a repository or a PR title: nothing proves a hand-made pr-<n> worktree is that pull request
+    label: `${cloneFolder} pr-${session.prNumber}`,
+    detail: ELSEWHERE_DETAIL,
+    status: session.status,
+    statusSince: session.statusUpdatedAt,
+    worktreePath: session.worktreePath,
+    isFocusable: false,
+  };
+}
+
+/** Review terminals of this window first, each with its session's status, then the live review sessions that run elsewhere. */
+export function buildOverviewRows(input: IOverviewInput): IReviewOverviewRow[] {
+  const { terminals, processTable, platform } = input;
+  const liveSessions = input.sessions
+    .filter((session) => isSameProcess(session, processTable))
+    .sort((first, second) => (first.startedAt ?? 0) - (second.startedAt ?? 0));
+  const sessionByTerminalKey = new Map<string, IReviewSession>();
+  const sessionsElsewhere: IReviewSession[] = [];
+  for (const session of liveSessions) {
+    const owner = findOwningTerminal(session, terminals, processTable, platform);
+    if (owner) {
+      // sorted by start time: the newest session of a terminal wins
+      sessionByTerminalKey.set(owner.key, session);
+    } else {
+      sessionsElsewhere.push(session);
+    }
+  }
+  const terminalRows = terminals
+    .map((terminal) => toTerminalRow(terminal, sessionByTerminalKey.get(terminal.key), input))
+    .sort((first, second) => first.label.localeCompare(second.label));
+  const sessionRows = sessionsElsewhere.map(toSessionRow).sort((first, second) => first.label.localeCompare(second.label));
+  return [...terminalRows, ...sessionRows];
+}
+
+/** "<1m", "12m", "3h", "2d" — how long ago `since` was; "" without a timestamp. */
+export function formatAge(since: number | undefined, now: number): string {
+  if (since === undefined) {
+    return "";
+  }
+  const minutes = Math.floor(Math.max(0, now - since) / MINUTE_MS);
+  if (minutes < 1) {
+    return "<1m";
+  }
+  if (minutes < MINUTES_PER_HOUR) {
+    return `${minutes}m`;
+  }
+  const hours = Math.floor(minutes / MINUTES_PER_HOUR);
+  return hours < HOURS_PER_DAY ? `${hours}h` : `${Math.floor(hours / HOURS_PER_DAY)}d`;
+}
