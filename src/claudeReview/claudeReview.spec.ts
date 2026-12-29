@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { IPullRequest } from "../core/types";
-import { buildReviewCommandLine, startClaudeReview, type IClaudeReviewDeps } from "./claudeReview";
+import { buildReviewCommandLine, formatReviewTerminalName, parseReviewTerminalName, startClaudeReview, type IClaudeReviewDeps } from "./claudeReview";
 import type { LocalCloneResult } from "./localClone";
 
 const REVIEWER_NOTE =
@@ -198,5 +198,26 @@ describe("startClaudeReview", () => {
 
     expect(deps.notifyError).toHaveBeenCalledWith("Could not locate a local clone: spawn git ENOENT");
     expect(deps.openTerminal).not.toHaveBeenCalled();
+  });
+});
+
+describe("review terminal name", () => {
+  it("reads back the repository and PR number it was built from", () => {
+    const name = formatReviewTerminalName("owner/repo", 12);
+
+    expect(name).toBe("Claude review · owner/repo#12");
+    expect(parseReviewTerminalName(name)).toEqual({ repo: "owner/repo", prNumber: 12 });
+  });
+
+  it("handles repository names with dots, dashes and underscores", () => {
+    expect(parseReviewTerminalName(formatReviewTerminalName("Some-Org/my_repo.js", 2152))).toEqual({ repo: "Some-Org/my_repo.js", prNumber: 2152 });
+  });
+
+  it("does not recognise other terminals", () => {
+    expect(parseReviewTerminalName("zsh")).toBeUndefined();
+    expect(parseReviewTerminalName("Claude review · owner/repo")).toBeUndefined();
+    expect(parseReviewTerminalName("Claude review · owner/repo#12 (2)")).toBeUndefined();
+    expect(parseReviewTerminalName("My Claude review · owner/repo#12")).toBeUndefined();
+    expect(parseReviewTerminalName("Claude review · repo#12")).toBeUndefined();
   });
 });
