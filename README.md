@@ -118,7 +118,7 @@ Both update as soon as Claude Code records a change of state (it is notified by 
 
 - The session state is read from Claude Code's own local session files (`~/.claude/sessions`), an internal format that may change with a Claude Code update — if it does, the tab still lists your review terminals, without their state. Nothing is sent anywhere and no conversation content is read.
 - `busy` is what Claude Code reports; whether a session waiting on a permission prompt shows as `busy` has not been verified.
-- A terminal you renamed is no longer recognised as a review terminal. Sessions inside tmux cannot be matched to their terminal. On Windows a session is matched by clone and pull request: when several run there, the row shows the oldest one, and with two review terminals for the same clone and pull request none is matched.
+- A terminal you renamed is no longer recognised as a review terminal. Sessions inside tmux cannot be matched to their terminal. On Windows a session is matched by clone and pull request: when several run there, the row shows the oldest one, and with two review terminals for the same clone and pull request none is matched. A helper Claude started by a review running elsewhere (a hook, a plugin) is not listed on its own — except on Windows, where it cannot be told from a review and gets a row with the same label.
 - The tab is not restored after a window reload: open it again, the rows come back.
 
 ## Reviewing pull requests

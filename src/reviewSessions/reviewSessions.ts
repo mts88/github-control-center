@@ -166,6 +166,21 @@ export function findOwningTerminal(
   return findOwnership(session, terminals, processTable, platform)?.terminal;
 }
 
+/**
+ * True for a Claude started below a review session of the same worktree (a hook or a plugin running `claude -p`):
+ * it registers a session too, and is not a review of its own. Only ancestry can tell, so never without a process table.
+ */
+function isHelperSession(session: IReviewSession, worktreeByPid: ReadonlyMap<number, string>, processTable: ProcessTable | undefined): boolean {
+  let ancestorPid = processTable?.get(session.pid)?.ppid;
+  for (let depth = 0; depth < MAX_ANCESTOR_DEPTH && ancestorPid !== undefined; depth += 1) {
+    if (worktreeByPid.get(ancestorPid) === session.worktreePath) {
+      return true;
+    }
+    ancestorPid = processTable?.get(ancestorPid)?.ppid;
+  }
+  return false;
+}
+
 /** One line of the review overview. `key` stays inside the extension: the webview only ever sees a token minted for it. */
 export interface IReviewOverviewRow {
   key: string;
@@ -238,8 +253,10 @@ function toSessionRow(session: IReviewSession): IReviewOverviewRow {
 /** Review terminals of this window first, each with its session's status, then the live review sessions that run elsewhere. */
 export function buildOverviewRows(input: IOverviewInput): IReviewOverviewRow[] {
   const { terminals, processTable, platform } = input;
-  const liveSessions = input.sessions
-    .filter((session) => isSameProcess(session, processTable, input.isProcessAlive))
+  const runningSessions = input.sessions.filter((session) => isSameProcess(session, processTable, input.isProcessAlive));
+  const worktreeByPid = new Map(runningSessions.map((session) => [session.pid, session.worktreePath]));
+  const liveSessions = runningSessions
+    .filter((session) => !isHelperSession(session, worktreeByPid, processTable))
     .sort((first, second) => (first.startedAt ?? 0) - (second.startedAt ?? 0));
   const closestByTerminalKey = new Map<string, { session: IReviewSession; depth: number }>();
   const sessionsElsewhere: IReviewSession[] = [];
